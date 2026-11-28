@@ -6,6 +6,7 @@ import { Button } from '@gestor-granja/ui';
 import { AdminShell } from '@/components/admin-shell';
 import { FormCadastroModal, PageIntro } from '@/components/crud';
 import { MiniPdvModal } from '@/components/vendas/mini-pdv-modal';
+import { SaleReceiptButtons } from '@/components/vendas/sale-receipt-actions';
 import { ChartAccountSelect } from '@/components/chart-account-select';
 import { ErrorBox, Field, inputClass } from '@/components/ui-parts';
 import { apiFetch } from '@/lib/api';
@@ -558,7 +559,8 @@ export default function VendasPage() {
                           {fiscal?.errorMessage ? ` — ${fiscal.errorMessage}` : ''}
                         </p>
                       </div>
-                      <div className="flex shrink-0 gap-1.5">
+                      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                        <SaleReceiptButtons orderId={sale.id} compact />
                         <Button
                           type="button"
                           className="h-8 px-2.5 text-xs"

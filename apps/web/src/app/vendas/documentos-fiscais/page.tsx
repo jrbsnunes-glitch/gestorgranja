@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DanfePrintModal } from '@/components/fiscal/danfe-print-modal';
+import { SaleReceiptButtons } from '@/components/vendas/sale-receipt-actions';
 import { ManualNfeModal } from '@/components/fiscal/manual-nfe-modal';
 import { Button } from '@gestor-granja/ui';
 import { AdminShell } from '@/components/admin-shell';
@@ -328,6 +329,7 @@ export default function DocumentosFiscaisPage() {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-2">
+                        <SaleReceiptButtons orderId={o.id} returnHref="/vendas/documentos-fiscais" />
                         <Button type="button" variant="secondary" onClick={() => void emit(o.id, 'NFCE')}>
                           NFC-e
                         </Button>

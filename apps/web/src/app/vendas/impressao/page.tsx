@@ -57,7 +57,9 @@ function fmtCnpj(raw: string) {
 function PrintBody() {
   const sp = useSearchParams();
   const id = sp.get('id') ?? '';
+  const secondCopy = sp.get('via') === '2';
   const rootRef = useRef<HTMLDivElement>(null);
+  const printedRef = useRef(false);
   const [data, setData] = useState<ReceiptPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +72,16 @@ function PrintBody() {
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro'));
   }, [id]);
+
+  useEffect(() => {
+    if (!secondCopy || !data?.sale) return;
+    const timer = window.setTimeout(() => {
+      if (printedRef.current) return;
+      printedRef.current = true;
+      window.print();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [secondCopy, data]);
 
   const c = data?.company;
   const s = data?.sale;
@@ -85,7 +97,9 @@ function PrintBody() {
             Voltar às vendas
           </Button>
         </div>
-        <span className="text-sm text-slate-600">Pré-visualização do comprovante — bobina 80 mm</span>
+        <span className="text-sm text-slate-600">
+          {secondCopy ? 'Segunda via do comprovante' : 'Pré-visualização do comprovante'} — bobina 80 mm
+        </span>
       </div>
 
       {error ? (
@@ -115,6 +129,7 @@ function PrintBody() {
           </header>
           <div className="sale-receipt-divider" />
           <p className="sale-receipt-center sale-receipt-sub">COMPROVANTE DE VENDA (NÃO FISCAL)</p>
+          {secondCopy ? <p className="sale-receipt-center sale-receipt-title">2ª VIA</p> : null}
           <p className="sale-receipt-sub">Venda nº {s.controlNumber}</p>
           <p className="sale-receipt-sub">
             {formatCalendarDatePtBR(s.orderDate)} · Cliente: {s.partnerName}
