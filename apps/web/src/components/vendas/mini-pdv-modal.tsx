@@ -1704,9 +1704,11 @@ export function MiniPdvModal({
             <div className="mx-auto max-w-md py-6 text-center">
               <h3 className="text-xl font-semibold text-slate-900">Venda registrada</h3>
               <p className="mt-2 text-sm text-slate-600">
-                A venda entrou no caixa
-                {cashSaleDate ? ` do dia ${formatIsoPt(cashSaleDate)}` : ''}. A nota e o boleto, quando existem,
-                ficam na data real de autorização.
+                A venda foi registrada na data de hoje, no horário de Manaus
+                {cashSaleDate && cashSaleDate !== businessTodayDayKey()
+                  ? `, no caixa do dia ${formatIsoPt(cashSaleDate)}`
+                  : ''}
+                . A nota e o boleto, quando existem, ficam na data real de autorização.
               </p>
               <div className="mt-5">
                 <SaleDateNoticeBox messages={dateMessages} />
@@ -1803,7 +1805,7 @@ export function MiniPdvModal({
             <>
               {cashSaleDate && cashSaleDate !== businessTodayDayKey() ? (
                 <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                  Esta venda entra no caixa do dia {formatIsoPt(cashSaleDate)}.
+                  Este caixa foi aberto em {formatIsoPt(cashSaleDate)}. A venda será gravada com a data de hoje, no horário de Manaus.
                 </p>
               ) : null}
               <div className={showPayment ? 'flex flex-col gap-4 lg:flex-row' : ''}>

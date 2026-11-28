@@ -9,6 +9,7 @@ import {
 import { PartnerSearchField } from '@/components/partner-search-field';
 import { ErrorBox, Field, inputClass } from '@/components/ui-parts';
 import { apiFetch } from '@/lib/api';
+import { formatCalendarDatePtBR } from '@/lib/calendar-date';
 import {
   defaultSalesOrdersReportFilters,
   openSalesOrdersReportPrint,
@@ -114,7 +115,7 @@ export function SalesOrdersReportLauncher({
               {recentOrders.map((o) => (
                 <option key={o.id} value={o.id}>
                   Controle {o.controlNumber} · {o.partner.name} ·{' '}
-                  {new Date(o.orderDate).toLocaleDateString('pt-BR')}
+                  {formatCalendarDatePtBR(o.orderDate)}
                 </option>
               ))}
             </select>

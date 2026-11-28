@@ -172,7 +172,7 @@ export function CashDirectSaleModal({
             </select>
           </Field>
           <p className="text-xs text-slate-500">
-            A venda usa a data de abertura deste caixa. Nota e boleto, se houver, continuam na data real de autorização.
+            A data da venda é o dia de hoje no horário de Manaus. Nota e boleto, se houver, continuam na data real de autorização.
           </p>
         </form>
       )}

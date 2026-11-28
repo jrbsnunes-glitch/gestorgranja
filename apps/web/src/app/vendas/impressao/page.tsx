@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Button } from '@gestor-granja/ui';
 import { CompanyLogoImg } from '@/components/company-logo-img';
 import { apiFetch } from '@/lib/api';
+import { formatCalendarDatePtBR } from '@/lib/calendar-date';
 import { formatBrl } from '@/lib/money';
 import { closeReportPrintView } from '@/lib/report-print-nav';
 import './sale-receipt-print.css';
@@ -116,7 +117,7 @@ function PrintBody() {
           <p className="sale-receipt-center sale-receipt-sub">COMPROVANTE DE VENDA (NÃO FISCAL)</p>
           <p className="sale-receipt-sub">Venda nº {s.controlNumber}</p>
           <p className="sale-receipt-sub">
-            {new Date(s.orderDate).toLocaleString('pt-BR')} · Cliente: {s.partnerName}
+            {formatCalendarDatePtBR(s.orderDate)} · Cliente: {s.partnerName}
           </p>
           <div className="sale-receipt-divider" />
           {s.items.map((it, i) => (

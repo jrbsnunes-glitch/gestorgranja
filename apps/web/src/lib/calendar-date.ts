@@ -18,7 +18,7 @@ export function currentYearMonthLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export const BUSINESS_TZ = 'America/Sao_Paulo';
+export const BUSINESS_TZ = 'America/Manaus';
 
 /** Dia civil YYYY-MM-DD de @db.Date (meia-noite UTC na API). */
 export function prismaDateDayKey(iso: string): string {

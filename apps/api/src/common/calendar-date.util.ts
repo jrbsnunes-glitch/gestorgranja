@@ -1,5 +1,5 @@
-/** Calendário comercial (granja BR). */
-export const DEFAULT_BUSINESS_TZ = 'America/Sao_Paulo';
+/** Calendário comercial da granja (Manaus, AM, UTC−4, sem horário de verão). */
+export const DEFAULT_BUSINESS_TZ = 'America/Manaus';
 
 /** Chave YYYY-MM-DD no fuso informado. */
 export function calendarDayKeyInTz(date: Date, timeZone = DEFAULT_BUSINESS_TZ): string {

@@ -642,7 +642,7 @@ export default function VendasPage() {
         {myStaleOpens.length > 0 ? (
           <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
             Você já tem caixa aberto (controle {formatRecordControl(myStaleOpens[0].controlNumber)}, desde{' '}
-            {new Date(myStaleOpens[0].openedAt).toLocaleString('pt-BR')}).{' '}
+            {new Date(myStaleOpens[0].openedAt).toLocaleString('pt-BR', { timeZone: BUSINESS_TZ })}).{' '}
             <button
               type="button"
               className="font-semibold text-emerald-900 underline"
@@ -731,8 +731,8 @@ export default function VendasPage() {
         }
       >
         <p className="mb-3 text-sm text-slate-600">
-          Há caixa aberto de dia anterior. A venda entra no caixa escolhido, com a data de abertura dele.
-          Se o caixa de hoje estiver aberto, ele continua como opção padrão.
+          Há caixa aberto de dia anterior. A venda entra no caixa escolhido e a data gravada é o dia de hoje
+          no horário de Manaus. Se o caixa de hoje estiver aberto, ele continua como opção padrão.
         </p>
         <div className="grid gap-2">
           {myOpenCash && sessionDayKey(myOpenCash.openedAt) === todayKey ? (

@@ -369,7 +369,7 @@ export class CommercialService {
         cashSessionId ? 'O caixa escolhido não está aberto' : 'Abra o caixa antes de confirmar vendas',
       );
     }
-    const orderDate = prismaDateOnly(calendarDayKeyInTz(session.openedAt));
+    const orderDate = prismaDateOnly(calendarDayKeyInTz(new Date()));
 
     const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.salesOrder.update({

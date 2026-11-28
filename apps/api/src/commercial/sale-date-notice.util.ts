@@ -41,13 +41,13 @@ export function buildSaleDateNotice(order: {
   const messages: string[] = [];
   if (fiscalIssuedAt && fiscalIssuedAt !== saleDate) {
     messages.push(
-      `A venda entrou no caixa em ${formatDayKey(saleDate)}. A nota foi autorizada em ${formatDayKey(fiscalIssuedAt)}.`,
+      `A venda foi registrada em ${formatDayKey(saleDate)}. A nota foi autorizada em ${formatDayKey(fiscalIssuedAt)}.`,
     );
   }
   const boletoGap = boletoDays.filter((d) => d !== saleDate);
   if (boletoGap.length > 0) {
     messages.push(
-      `A venda entrou no caixa em ${formatDayKey(saleDate)}. O boleto foi emitido em ${boletoGap.map(formatDayKey).join(', ')}.`,
+      `A venda foi registrada em ${formatDayKey(saleDate)}. O boleto foi emitido em ${boletoGap.map(formatDayKey).join(', ')}.`,
     );
   }
   return { saleDate, fiscalIssuedAt, boletoIssuedAt, messages };
