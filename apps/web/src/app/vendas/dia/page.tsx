@@ -136,27 +136,29 @@ export default function VendasDoDiaPage() {
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => setDayKey(shiftDayKey(dayKey, -1))}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" className="h-11 px-4" onClick={() => setDayKey(shiftDayKey(dayKey, -1))}>
             Dia anterior
           </Button>
-          <Field label="Data">
+          <label className="block">
+            <span className="sr-only">Data</span>
             <input
               type="date"
-              className={inputClass}
+              aria-label="Data"
+              className={`${inputClass} h-11 w-auto py-0`}
               value={dayKey}
               onChange={(e) => e.target.value && setDayKey(e.target.value)}
             />
-          </Field>
-          <Button type="button" variant="secondary" onClick={() => setDayKey(shiftDayKey(dayKey, 1))}>
+          </label>
+          <Button type="button" variant="secondary" className="h-11 px-4" onClick={() => setDayKey(shiftDayKey(dayKey, 1))}>
             Dia seguinte
           </Button>
           {dayKey !== today ? (
-            <Button type="button" variant="secondary" onClick={() => setDayKey(today)}>
+            <Button type="button" variant="secondary" className="h-11 px-4" onClick={() => setDayKey(today)}>
               Hoje
             </Button>
           ) : null}
-          <p className="pb-2 text-sm text-slate-600">{labelDay(dayKey)} · horário de Manaus</p>
+          <p className="flex h-11 items-center text-sm text-slate-600">{labelDay(dayKey)} · horário de Manaus</p>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
