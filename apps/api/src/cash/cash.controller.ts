@@ -139,6 +139,7 @@ export class CashController {
       paymentMethod?: string;
       chartAccountId?: string | null;
       isExpense?: boolean;
+      date?: string;
     },
   ) {
     return this.cash.updateMovement(user, id, movementId, body);

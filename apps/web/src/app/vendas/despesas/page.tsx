@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@gestor-granja/ui';
 import { AdminShell } from '@/components/admin-shell';
 import { BrlMoneyInput } from '@/components/brl-money-input';
 import { ChartAccountSelect } from '@/components/chart-account-select';
-import { FilterModal, FormCadastroModal, PageIntro } from '@/components/crud';
+import { FilterModal, FormCadastroModal, PageIntro, RecordViewModal } from '@/components/crud';
 import { ErrorBox, Field, inputClass } from '@/components/ui-parts';
 import { apiFetch } from '@/lib/api';
 import { businessTodayDayKey, formatCalendarDatePtBR } from '@/lib/calendar-date';
@@ -56,8 +56,9 @@ function expenseQuery(filters: Filters) {
   return q;
 }
 
-function canEdit(row: ExpenseRow) {
-  return row.sessionStatus === 'OPEN' || row.sessionStatus === 'PENDING_RECONCILIATION';
+function expenseOrigin(row: ExpenseRow, daySales: boolean) {
+  if (daySales) return `Vendas do dia · ${formatCalendarDatePtBR(row.dayKey)}`;
+  return row.dayBook ? 'Vendas do dia' : `Caixa ${formatRecordControl(row.sessionControlNumber)}`;
 }
 
 export default function DespesasPage() {
@@ -66,6 +67,7 @@ export default function DespesasPage() {
   const [printOpen, setPrintOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ExpenseRow | null>(null);
+  const [viewing, setViewing] = useState<ExpenseRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [list, setList] = useState<ExpenseList | null>(null);
@@ -145,6 +147,7 @@ export default function DespesasPage() {
             chartAccountId,
             reason,
             paymentMethod: 'CASH',
+            ...(mode === 'DAY_SALES' ? { date } : {}),
           }),
         });
       } else if (mode === 'DAY_SALES') {
@@ -180,7 +183,6 @@ export default function DespesasPage() {
   }
 
   async function deleteExpense(row: ExpenseRow) {
-    if (!canEdit(row)) return;
     if (!confirm('Excluir esta despesa?')) return;
     setError(null);
     try {
@@ -190,6 +192,19 @@ export default function DespesasPage() {
       setError(err instanceof Error ? err.message : 'Erro ao excluir a despesa');
     }
   }
+
+  const daySales = mode === 'DAY_SALES';
+  const groups = useMemo(() => {
+    if (!daySales || !list) return [];
+    const sorted = [...list.items].sort((a, b) => (a.dayKey < b.dayKey ? 1 : a.dayKey > b.dayKey ? -1 : 0));
+    const buckets: { dayKey: string; rows: ExpenseRow[] }[] = [];
+    for (const row of sorted) {
+      const last = buckets[buckets.length - 1];
+      if (last?.dayKey === row.dayKey) last.rows.push(row);
+      else buckets.push({ dayKey: row.dayKey, rows: [row] });
+    }
+    return buckets;
+  }, [daySales, list]);
 
   const periodText =
     filters.from || filters.to
@@ -204,7 +219,11 @@ export default function DespesasPage() {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <PageIntro
           title="Despesas"
-          description="Despesas lançadas no caixa ou em Vendas do Dia, no horário de Manaus."
+          description={
+            daySales
+              ? 'Despesas agrupadas pela data, no horário de Manaus.'
+              : 'Despesas lançadas no caixa, no horário de Manaus.'
+          }
           showModuleTabs={false}
         />
         <div className="flex flex-wrap gap-2">
@@ -240,47 +259,82 @@ export default function DespesasPage() {
           <p className="px-4 py-10 text-center text-sm text-slate-500">Nenhuma despesa neste filtro.</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {list.items.map((row) => (
-              <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-900">
-                    {formatCalendarDatePtBR(row.dayKey)} · {formatBrl(row.amount)}
-                    {row.reason ? ` · ${row.reason}` : ''}
-                  </p>
-                  <p className="truncate text-xs text-slate-500">
-                    {row.chartAccount ? `${row.chartAccount.code} — ${row.chartAccount.name}` : 'Sem centro de custo'}
-                    {' · '}
-                    {row.dayBook ? 'Vendas do dia' : `Caixa ${formatRecordControl(row.sessionControlNumber)}`}
-                  </p>
-                </div>
-                {canEdit(row) ? (
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="h-8 px-2.5 text-xs"
-                      onClick={() => {
-                        setEditing(row);
-                        setFormOpen(true);
-                      }}
-                    >
-                      Editar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="h-8 px-2.5 text-xs"
-                      onClick={() => void deleteExpense(row)}
-                    >
-                      Excluir
-                    </Button>
-                  </div>
-                ) : null}
-              </li>
-            ))}
+            {(daySales ? groups.flatMap((group) => group.rows.map((row) => ({ row, heading: group.dayKey }))) : list.items.map((row) => ({ row, heading: '' }))).map(
+              ({ row, heading }, index, all) => {
+                const showHeading = daySales && (index === 0 || all[index - 1]?.heading !== heading);
+                return (
+                  <li key={row.id}>
+                    {showHeading ? (
+                      <p className="bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        {formatCalendarDatePtBR(heading)}
+                      </p>
+                    ) : null}
+                    <div className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-900">
+                          {daySales ? '' : `${formatCalendarDatePtBR(row.dayKey)} · `}
+                          {formatBrl(row.amount)}
+                          {row.reason ? ` · ${row.reason}` : ''}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {row.chartAccount ? `${row.chartAccount.code} — ${row.chartAccount.name}` : 'Sem centro de custo'}
+                          {daySales ? '' : ` · ${expenseOrigin(row, false)}`}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                        <Button type="button" variant="secondary" className="h-8 px-2.5 text-xs" onClick={() => setViewing(row)}>
+                          Visualizar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => {
+                            setEditing(row);
+                            setFormOpen(true);
+                          }}
+                        >
+                          Editar
+                        </Button>
+                        <Button type="button" variant="secondary" className="h-8 px-2.5 text-xs" onClick={() => void deleteExpense(row)}>
+                          Excluir
+                        </Button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              },
+            )}
           </ul>
         )}
       </div>
+
+      <RecordViewModal
+        open={viewing != null}
+        onClose={() => setViewing(null)}
+        title="Despesa"
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Cadastro',
+                  fields: [
+                    { label: 'Data', value: formatCalendarDatePtBR(viewing.dayKey) },
+                    { label: 'Valor', value: formatBrl(viewing.amount) },
+                    {
+                      label: 'Centro de custo',
+                      value: viewing.chartAccount
+                        ? `${viewing.chartAccount.code} — ${viewing.chartAccount.name}`
+                        : 'Sem centro de custo',
+                    },
+                    { label: 'Observação', value: viewing.reason || '—' },
+                    { label: 'Origem', value: expenseOrigin(viewing, daySales) },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
 
       <FilterModal open={filterOpen} title="Filtrar despesas" onClose={() => setFilterOpen(false)}>
         <form key={`${filters.from}-${filters.to}-${filters.chartAccountId}`} onSubmit={applyFilters} className="grid gap-3">
@@ -381,9 +435,15 @@ export default function DespesasPage() {
         }
       >
         <form id="despesa-form" onSubmit={submitExpense} className="grid gap-3" key={editing?.id ?? 'nova'}>
-          {!editing && mode === 'DAY_SALES' ? (
+          {daySales ? (
             <Field label="Data">
-              <input type="date" name="date" className={inputClass} required defaultValue={businessTodayDayKey()} />
+              <input
+                type="date"
+                name="date"
+                className={inputClass}
+                required
+                defaultValue={editing?.dayKey || businessTodayDayKey()}
+              />
             </Field>
           ) : null}
           {!editing && mode === 'DAILY_CASH' ? (

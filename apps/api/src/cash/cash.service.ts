@@ -327,14 +327,18 @@ export class CashService {
     });
   }
 
-  private assertMovementMutable(status: CashSessionStatus, isExpense: boolean) {
-    if (status === CashSessionStatus.OPEN) {
+  private assertMovementMutable(status: CashSessionStatus, isExpense: boolean, dayBook: boolean) {
+    if (dayBook) {
       if (!isExpense) {
-        throw new BadRequestException(
-          'Só a despesa pode ser editada ou excluída, e apenas enquanto o caixa estiver aberto.',
-        );
+        throw new BadRequestException('Em Vendas do Dia, só a despesa pode ser alterada. O movimento fica na data.');
       }
       return;
+    }
+    if (isExpense) return;
+    if (status === CashSessionStatus.OPEN) {
+      throw new BadRequestException(
+        'Só a despesa pode ser editada ou excluída, e apenas enquanto o caixa estiver aberto.',
+      );
     }
     if (status === CashSessionStatus.PENDING_RECONCILIATION) return;
     throw new BadRequestException(
@@ -353,6 +357,7 @@ export class CashService {
       paymentMethod?: string;
       chartAccountId?: string | null;
       isExpense?: boolean;
+      date?: string;
     },
   ) {
     const prisma = await this.db(user);
@@ -361,7 +366,7 @@ export class CashService {
       where: { id: movementId, sessionId },
     });
     if (!session || !existing) throw new NotFoundException();
-    this.assertMovementMutable(session.status, existing.isExpense);
+    this.assertMovementMutable(session.status, existing.isExpense, Boolean(session.dayKey));
     const type = (data.type ?? existing.type) as CashMovementType;
     const isExpense = data.isExpense !== undefined ? Boolean(data.isExpense) : existing.isExpense;
     if (type === CashMovementType.OUT && !isExpense) {
@@ -378,9 +383,21 @@ export class CashService {
       const acc = await prisma.chartAccount.findFirst({ where: { id: chartAccountId, isActive: true } });
       if (!acc) throw new BadRequestException('Conta contábil inválida');
     }
+    let nextSessionId: string | undefined;
+    if (data.date && isExpense) {
+      const company = await prisma.company.findFirst({ select: { salesDeskMode: true } });
+      if (company?.salesDeskMode !== 'DAY_SALES') {
+        throw new BadRequestException('A data da despesa acompanha o caixa aberto.');
+      }
+      const dayKey = data.date.slice(0, 10);
+      this.assertDayKey(dayKey);
+      const book = await this.ensureDayBook(user, dayKey);
+      nextSessionId = book.id;
+    }
     return prisma.cashMovement.update({
       where: { id: movementId },
       data: {
+        ...(nextSessionId ? { sessionId: nextSessionId } : {}),
         ...(data.type !== undefined ? { type: type as CashMovementType } : {}),
         ...(data.amount !== undefined ? { amount: data.amount } : {}),
         ...(data.reason !== undefined ? { reason: data.reason || null } : {}),
@@ -399,7 +416,7 @@ export class CashService {
       where: { id: movementId, sessionId },
     });
     if (!session || !existing) throw new NotFoundException();
-    this.assertMovementMutable(session.status, existing.isExpense);
+    this.assertMovementMutable(session.status, existing.isExpense, Boolean(session.dayKey));
     await prisma.cashMovement.delete({ where: { id: movementId } });
     return { ok: true };
   }

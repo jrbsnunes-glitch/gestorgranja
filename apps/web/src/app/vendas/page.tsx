@@ -130,17 +130,8 @@ function PaymentBreakdown({ stats, light }: { stats: SalesPeriodStats; light?: b
       </p>
     );
   }
-  const cashExpenses = stats.cashExpenses ?? 0;
-  const payableExpenses = stats.payableExpenses ?? Math.max(0, (stats.expenses ?? 0) - cashExpenses);
   return (
     <div className="mt-4 space-y-3">
-      <div className={`rounded-lg px-3 py-2 ${chip}`}>
-        <p className={`text-[11px] font-semibold uppercase tracking-wide ${label}`}>Despesas</p>
-        <p className={`text-base font-bold tabular-nums ${amount}`}>{formatBrl(stats.expenses ?? 0)}</p>
-        <p className={`mt-0.5 text-[11px] leading-tight ${label}`}>
-          Caixa {formatBrl(cashExpenses)} · Contas a pagar {formatBrl(payableExpenses)}
-        </p>
-      </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {rows.map((row) => (
           <div key={row.id} className={`rounded-lg px-3 py-2 ${chip}`}>
@@ -161,6 +152,33 @@ function PaymentBreakdown({ stats, light }: { stats: SalesPeriodStats; light?: b
           <p className={`text-lg font-bold tabular-nums ${amount}`}>{formatBrl(later)}</p>
           {laterNames ? <p className={`text-[11px] ${label}`}>{laterNames}</p> : null}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function HeadlineFigures({
+  total,
+  expenses,
+  light,
+}: {
+  total: number;
+  expenses: number;
+  light?: boolean;
+}) {
+  const saldo = Math.round((total - expenses) * 100) / 100;
+  const label = light ? 'text-emerald-100' : 'text-sky-800';
+  const amount = light ? 'text-white' : 'text-sky-950';
+  return (
+    <div className="mt-1 flex flex-wrap items-end gap-x-8 gap-y-2">
+      <p className={`text-4xl font-bold tabular-nums tracking-tight sm:text-5xl ${amount}`}>{formatBrl(total)}</p>
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wide ${label}`}>Despesas</p>
+        <p className={`text-2xl font-bold tabular-nums ${amount}`}>{formatBrl(expenses)}</p>
+      </div>
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wide ${label}`}>Saldo</p>
+        <p className={`text-2xl font-bold tabular-nums ${amount}`}>{formatBrl(saldo)}</p>
       </div>
     </div>
   );
@@ -523,9 +541,11 @@ export default function VendasPage() {
         {salesStats ? (
           <article className="rounded-2xl bg-emerald-800 px-5 py-5 text-white shadow-sm sm:px-6">
             <p className="text-xs font-semibold uppercase tracking-wide text-emerald-100">Vendas do mês</p>
-            <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight sm:text-5xl">
-              {formatBrl(salesStats.month.totalAmount)}
-            </p>
+            <HeadlineFigures
+              total={salesStats.month.totalAmount}
+              expenses={salesStats.month.expenses ?? 0}
+              light
+            />
             <p className="mt-1 text-sm text-emerald-100">
               {salesStats.month.count} venda(s) confirmada(s) neste mês
             </p>
@@ -535,9 +555,10 @@ export default function VendasPage() {
 
         <article className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">Vendas de hoje</p>
-          <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight text-sky-950">
-            {formatBrl(salesStats?.day.totalAmount ?? 0)}
-          </p>
+          <HeadlineFigures
+            total={salesStats?.day.totalAmount ?? 0}
+            expenses={salesStats?.day.expenses ?? 0}
+          />
           <p className="mt-1 max-w-3xl text-sm text-sky-900">
             {salesStats?.day.count ?? 0} pedido(s) confirmado(s) hoje. O detalhe abaixo segue as formas ativas do
             cadastro, na ordem Pix, Requisição e Boleto. Requisição e boleto ficam para receber depois.
@@ -780,7 +801,11 @@ export default function VendasPage() {
         open={expenseOpen}
         onClose={() => setExpenseOpen(false)}
         title={editingExpense ? 'Editar despesa' : 'Despesa'}
-        hint="A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto."
+        hint={
+          daySalesMode
+            ? 'A despesa fica na data do dia, no horário de Manaus.'
+            : 'A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.'
+        }
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => setExpenseOpen(false)}>

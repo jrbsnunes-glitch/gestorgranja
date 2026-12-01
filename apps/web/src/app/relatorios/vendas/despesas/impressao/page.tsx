@@ -32,6 +32,8 @@ function PrintBody() {
   const to = sp.get('to') ?? '';
   const chartAccountId = sp.get('chartAccountId') ?? '';
   const [data, setData] = useState<ExpenseList | null>(null);
+  const [daySales, setDaySales] = useState(false);
+  const [modeReady, setModeReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,9 +44,13 @@ function PrintBody() {
     void apiFetch<ExpenseList>(`/v1/cash/expenses?${q.toString()}`)
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : 'Erro ao carregar despesas'));
+    void apiFetch<{ salesDeskMode?: string }>('/v1/cadastros/company')
+      .then((company) => setDaySales(company.salesDeskMode === 'DAY_SALES'))
+      .catch(() => setDaySales(false))
+      .finally(() => setModeReady(true));
   }, [from, to, chartAccountId]);
 
-  useReportAutoPrint(data != null && !error);
+  useReportAutoPrint(data != null && modeReady && !error);
 
   const periodText = useMemo(() => {
     if (!from && !to) return 'Todo o período';
@@ -95,7 +101,9 @@ function PrintBody() {
                   </td>
                   <td className="py-2 pr-2">{row.reason || '—'}</td>
                   <td className="py-2 pr-2">
-                    {row.dayBook ? 'Vendas do dia' : `Caixa ${formatRecordControl(row.sessionControlNumber)}`}
+                    {daySales || row.dayBook
+                      ? 'Vendas do dia'
+                      : `Caixa ${formatRecordControl(row.sessionControlNumber)}`}
                   </td>
                   <td className="py-2 text-right tabular-nums">{formatBrl(row.amount)}</td>
                 </tr>
