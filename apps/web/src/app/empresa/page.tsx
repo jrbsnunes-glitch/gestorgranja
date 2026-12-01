@@ -32,6 +32,7 @@ type Company = {
   district: string | null;
   veterinarianName: string | null;
   veterinarianCrmv: string | null;
+  salesDeskMode: 'DAILY_CASH' | 'DAY_SALES';
 };
 
 export default function EmpresaPage() {
@@ -89,6 +90,7 @@ export default function EmpresaPage() {
       district: String(fd.get('district') ?? '').trim() || null,
       veterinarianName: String(fd.get('veterinarianName') ?? '').trim() || null,
       veterinarianCrmv: String(fd.get('veterinarianCrmv') ?? '').trim() || null,
+      salesDeskMode: fd.get('salesDeskMode') === 'DAY_SALES' ? 'DAY_SALES' : 'DAILY_CASH',
     };
     try {
       const updated = await apiFetch<Company>('/v1/cadastros/company', {
@@ -266,6 +268,42 @@ export default function EmpresaPage() {
               <input name="zipCode" className={inputClass} inputMode="numeric" defaultValue={company.zipCode ?? ''} />
             </Field>
           </div>
+        </PageCard>
+
+        <PageCard title="Vendas">
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-sm font-medium text-slate-800">Como registrar o movimento do dia</legend>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="radio"
+                name="salesDeskMode"
+                value="DAILY_CASH"
+                defaultChecked={company.salesDeskMode !== 'DAY_SALES'}
+                className="mt-1"
+              />
+              <span>
+                <span className="font-medium">Usar Caixas Diários</span>
+                <span className="block text-slate-500">
+                  Abertura, fechamento e conferência de caixa, como está hoje.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="radio"
+                name="salesDeskMode"
+                value="DAY_SALES"
+                defaultChecked={company.salesDeskMode === 'DAY_SALES'}
+                className="mt-1"
+              />
+              <span>
+                <span className="font-medium">Usar Vendas do Dia</span>
+                <span className="block text-slate-500">
+                  Sem abrir caixa. Vendas e despesas ficam agrupadas pela data, no horário de Manaus.
+                </span>
+              </span>
+            </label>
+          </fieldset>
         </PageCard>
 
         <PageCard title="Contato">

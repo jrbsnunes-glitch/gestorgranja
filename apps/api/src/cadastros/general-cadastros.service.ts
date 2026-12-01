@@ -182,6 +182,9 @@ export class GeneralCadastrosService {
 
   async updateCompany(user: JwtPayload, data: Record<string, unknown>) {
     const { logoUrl: _drop, ...rest } = data;
+    if ('salesDeskMode' in rest && rest.salesDeskMode !== 'DAILY_CASH' && rest.salesDeskMode !== 'DAY_SALES') {
+      throw new BadRequestException('Escolha Usar Caixas Diários ou Usar Vendas do Dia.');
+    }
     const p = await this.db(user);
     const c = await this.getCompany(user);
     const updated = await p.company.update({ where: { id: c.id }, data: rest as never });

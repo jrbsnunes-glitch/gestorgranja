@@ -253,6 +253,8 @@ model Company {
   /// Responsável técnico que assina o registro de manejo (PL 5).
   veterinarianName String?
   veterinarianCrmv String?
+  /// DAILY_CASH: abertura, fechamento e conferência. DAY_SALES: movimentos agrupados pelo dia civil de Manaus.
+  salesDeskMode SalesDeskMode @default(DAILY_CASH)
   fiscalIssuerSettings FiscalIssuerSettings?
   sicoobCobrancaSettings SicoobCobrancaSettings?
 }
@@ -1775,6 +1777,11 @@ model TimeClockPunch {
 
 // --- Caixa ---
 
+enum SalesDeskMode {
+  DAILY_CASH
+  DAY_SALES
+}
+
 enum CashSessionStatus {
   OPEN
   PENDING_RECONCILIATION
@@ -1803,6 +1810,8 @@ model CashRegisterSession {
   reconciliationNotes String?
   openedAt       DateTime          @default(now())
   closedAt       DateTime?
+  /// Dia civil YYYY-MM-DD (Manaus) quando a sessão é o livro automático de Vendas do Dia.
+  dayKey         String?           @unique
   movements      CashMovement[]
   sales          SalesOrder[]
 }

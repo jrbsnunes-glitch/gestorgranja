@@ -14,6 +14,21 @@ import { CashService } from './cash.service';
 export class CashController {
   constructor(private readonly cash: CashService) {}
 
+  @Get('day-book')
+  @RequirePermissions('cash.read', 'cash.write', '*')
+  dayBook(@CurrentUser() user: JwtPayload, @Query('date') date?: string) {
+    return this.cash.getDayBook(user, date);
+  }
+
+  @Post('day-book/expenses')
+  @RequirePermissions('cash.write', '*')
+  dayExpense(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: { date?: string; amount: number; reason?: string; chartAccountId?: string },
+  ) {
+    return this.cash.addDayExpense(user, body.date, body);
+  }
+
   @Get('sessions/open/me')
   @RequirePermissions('cash.read', 'cash.write', '*')
   myOpen(@CurrentUser() user: JwtPayload) {

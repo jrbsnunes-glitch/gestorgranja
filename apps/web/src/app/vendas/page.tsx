@@ -20,6 +20,16 @@ import { formatRecordControl } from '@/lib/record-control';
 import { ExpenseCashLegend, expenseCashCaption } from '@/components/cash/expense-cash-legend';
 import { summarizeCashSession } from '@/lib/cash-session-summary';
 
+type SalesDeskMode = 'DAILY_CASH' | 'DAY_SALES';
+
+type DayBook = {
+  date: string;
+  sessionId: string | null;
+  summary: { inflow: number; outflow: number; expenses: number; expectedBalance: number; opening: number };
+  expenses: CashMovementRow[];
+  sales: { id: string; controlNumber: number; partnerName: string; totalAmount: number; paymentLabel: string }[];
+};
+
 type CashMovementRow = {
   id: string;
   type: string;
@@ -177,12 +187,18 @@ export default function VendasPage() {
   const [salesStats, setSalesStats] = useState<{ day: SalesPeriodStats; month: SalesPeriodStats } | null>(null);
   const [confirmedSales, setConfirmedSales] = useState<ConfirmedSale[]>([]);
   const [emitBusy, setEmitBusy] = useState<string | null>(null);
+  const [salesDeskMode, setSalesDeskMode] = useState<SalesDeskMode>('DAILY_CASH');
+  const [dayBook, setDayBook] = useState<DayBook | null>(null);
+  const daySalesMode = salesDeskMode === 'DAY_SALES';
 
   const myOpenRowToday = myOpenCash != null && myOpenCash.status === 'OPEN';
   const cashSummary = myOpenCash
     ? summarizeCashSession(myOpenCash.openingBalance, myOpenCash.movements ?? [])
     : null;
-  const openExpenses = (myOpenCash?.movements ?? []).filter((m) => m.isExpense);
+  const openExpenses = daySalesMode
+    ? (dayBook?.expenses ?? [])
+    : (myOpenCash?.movements ?? []).filter((m) => m.isExpense);
+  const deskSummary = daySalesMode ? dayBook?.summary ?? null : cashSummary;
   const expenseCash = myOpenCash
     ? {
         controlNumber: myOpenCash.controlNumber,
@@ -228,6 +244,19 @@ export default function VendasPage() {
     void apiFetch<ConfirmedSale[]>('/v1/commercial/orders')
       .then((rows) => setConfirmedSales(rows.filter((o) => o.status === 'CONFIRMED').slice(0, 12)))
       .catch(() => setConfirmedSales([]));
+    void apiFetch<{ salesDeskMode?: SalesDeskMode }>('/v1/cadastros/company')
+      .then((company) => {
+        const mode = company.salesDeskMode === 'DAY_SALES' ? 'DAY_SALES' : 'DAILY_CASH';
+        setSalesDeskMode(mode);
+        if (mode === 'DAY_SALES') {
+          return apiFetch<DayBook>('/v1/cash/day-book').then(setDayBook);
+        }
+        setDayBook(null);
+      })
+      .catch(() => {
+        setSalesDeskMode('DAILY_CASH');
+        setDayBook(null);
+      });
   }, []);
 
   useEffect(() => {
@@ -269,6 +298,12 @@ export default function VendasPage() {
   }
 
   function openSaleForm() {
+    if (daySalesMode) {
+      setError(null);
+      setSaleSessionId(null);
+      setFormOpen(true);
+      return;
+    }
     if (!myOpenRowToday && priorOpens.length === 0) {
       setError('Abra o caixa antes de registrar vendas.');
       openOpenCashModal();
@@ -295,6 +330,12 @@ export default function VendasPage() {
   }
 
   function openExpenseForm() {
+    if (daySalesMode) {
+      setError(null);
+      setEditingExpense(null);
+      setExpenseOpen(true);
+      return;
+    }
     if (!myOpenRowToday || !myOpenCash) {
       setError('Abra o caixa antes de lançar despesas.');
       openOpenCashModal();
@@ -306,6 +347,13 @@ export default function VendasPage() {
   }
 
   function openEditExpense(row: CashMovementRow) {
+    if (daySalesMode) {
+      if (!dayBook?.sessionId) return;
+      setError(null);
+      setEditingExpense(row);
+      setExpenseOpen(true);
+      return;
+    }
     if (!myOpenRowToday) {
       setError('A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.');
       return;
@@ -317,8 +365,12 @@ export default function VendasPage() {
 
   async function submitExpense(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!myOpenCash?.id) {
+    if (!daySalesMode && !myOpenCash?.id) {
       setError('Nenhum caixa aberto para lançar a despesa.');
+      return;
+    }
+    if (daySalesMode && editingExpense && !dayBook?.sessionId) {
+      setError('Não há movimento deste dia para alterar.');
       return;
     }
     setExpenseBusy(true);
@@ -333,13 +385,23 @@ export default function VendasPage() {
         reason: String(fd.get('reason') || '').trim() || undefined,
         paymentMethod: 'CASH',
       };
-      if (editingExpense) {
-        await apiFetch(`/v1/cash/sessions/${myOpenCash.id}/movements/${editingExpense.id}`, {
+      if (daySalesMode && !editingExpense) {
+        await apiFetch('/v1/cash/day-book/expenses', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: body.amount,
+            chartAccountId: body.chartAccountId,
+            reason: body.reason,
+          }),
+        });
+      } else if (editingExpense) {
+        const sessionId = daySalesMode ? dayBook?.sessionId : myOpenCash?.id;
+        await apiFetch(`/v1/cash/sessions/${sessionId}/movements/${editingExpense.id}`, {
           method: 'PATCH',
           body: JSON.stringify(body),
         });
       } else {
-        await apiFetch(`/v1/cash/sessions/${myOpenCash.id}/movements`, {
+        await apiFetch(`/v1/cash/sessions/${myOpenCash!.id}/movements`, {
           method: 'POST',
           body: JSON.stringify(body),
         });
@@ -355,6 +417,18 @@ export default function VendasPage() {
   }
 
   async function deleteExpense(row: CashMovementRow) {
+    if (daySalesMode) {
+      if (!dayBook?.sessionId) return;
+      if (!confirm('Excluir esta despesa do dia?')) return;
+      setError(null);
+      try {
+        await apiFetch(`/v1/cash/sessions/${dayBook.sessionId}/movements/${row.id}`, { method: 'DELETE' });
+        load();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Erro ao excluir despesa');
+      }
+      return;
+    }
     if (!myOpenCash || !myOpenRowToday) {
       setError('A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.');
       return;
@@ -395,11 +469,23 @@ export default function VendasPage() {
           >
             Contas a receber
           </Link>
+          {daySalesMode ? (
+            <Link
+              href="/vendas/dia"
+              className="inline-flex h-11 items-center justify-center rounded-md bg-white px-4 text-sm font-semibold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50"
+            >
+              Vendas do Dia
+            </Link>
+          ) : null}
           <Button type="button" variant="secondary" className="h-11 px-4" onClick={openExpenseForm}>
             Despesa
           </Button>
         </div>
-        {!myOpenRowToday ? (
+        {daySalesMode ? (
+          <p className="-mt-2 text-sm text-slate-600">
+            Vendas e despesas entram no dia de hoje, no horário de Manaus, sem abrir caixa.
+          </p>
+        ) : !myOpenRowToday ? (
           <p className="-mt-2 text-sm text-amber-800">
             Caixa fechado —{' '}
             <button
@@ -421,7 +507,11 @@ export default function VendasPage() {
             <h2 className="text-xl font-semibold text-slate-900">O que fazer agora</h2>
             <p className="mt-0.5 text-sm capitalize text-slate-500">{todayLabel}</p>
           </div>
-          {myOpenCash ? (
+          {daySalesMode ? (
+            <Link href="/vendas/dia" className="text-sm font-medium text-emerald-800 hover:underline">
+              Ver vendas do dia
+            </Link>
+          ) : myOpenCash ? (
             <Link
               href={cashSessionListHref(myOpenCash.id)}
               className="text-sm font-medium text-emerald-800 hover:underline"
@@ -457,16 +547,19 @@ export default function VendasPage() {
         </article>
 
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">Movimento deste caixa</h3>
+          <h3 className="text-sm font-semibold text-slate-900">
+            {daySalesMode ? 'Movimento de hoje' : 'Movimento deste caixa'}
+          </h3>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Entradas são o dinheiro que entrou nesta sessão. Vendas do dia são os pedidos confirmados, com ou sem
-            recebimento imediato. O saldo é o que fica depois das saídas.
+            {daySalesMode
+              ? 'Entradas e saídas do dia civil de Manaus. Boleto e requisição não entram no saldo à vista.'
+              : 'Entradas são o dinheiro que entrou nesta sessão. Vendas do dia são os pedidos confirmados, com ou sem recebimento imediato. O saldo é o que fica depois das saídas.'}
           </p>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-emerald-200 bg-white px-4 py-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">1 · Entradas</p>
               <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-950">
-                {formatBrl(cashSummary?.inflow ?? 0)}
+                {formatBrl(deskSummary?.inflow ?? 0)}
               </p>
               <p className="mt-2 text-sm text-slate-600">
                 Dinheiro que entrou neste caixa: vendas à vista e outros recebimentos lançados. Boleto e crédito a
@@ -476,21 +569,23 @@ export default function VendasPage() {
             <div className="rounded-xl border border-rose-200 bg-white px-4 py-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-rose-800">2 · Saídas</p>
               <p className="mt-1 text-3xl font-bold tabular-nums text-rose-900">
-                {formatBrl(cashSummary?.outflow ?? 0)}
+                {formatBrl(deskSummary?.outflow ?? 0)}
               </p>
               <p className="mt-2 text-sm text-slate-600">
-                {cashSummary && cashSummary.expenses > 0
-                  ? `Despesas e retiradas deste caixa, das quais ${formatBrl(cashSummary.expenses)} são despesas.`
-                  : 'Despesas e retiradas lançadas neste caixa.'}
+                {deskSummary && deskSummary.expenses > 0
+                  ? `Despesas e retiradas, das quais ${formatBrl(deskSummary.expenses)} são despesas.`
+                  : daySalesMode
+                    ? 'Despesas lançadas neste dia.'
+                    : 'Despesas e retiradas lançadas neste caixa.'}
               </p>
             </div>
             <div className="rounded-xl border border-slate-300 bg-slate-900 px-4 py-4 text-white">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-300">3 · Saldo em caixa</p>
               <p className="mt-1 text-3xl font-bold tabular-nums">
-                {formatBrl(cashSummary?.expectedBalance ?? 0)}
+                {formatBrl(deskSummary?.expectedBalance ?? 0)}
               </p>
               <p className="mt-2 text-sm text-slate-300">
-                O que fica: saldo inicial {formatBrl(cashSummary?.opening ?? 0)} + entradas − saídas.
+                O que fica: saldo inicial {formatBrl(deskSummary?.opening ?? 0)} + entradas − saídas.
               </p>
             </div>
           </div>
@@ -587,13 +682,19 @@ export default function VendasPage() {
           </div>
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:col-span-5">
             <div className="border-b border-slate-100 px-4 py-3">
-              <h3 className="text-base font-semibold text-slate-900">Despesas deste caixa</h3>
+              <h3 className="text-base font-semibold text-slate-900">
+                {daySalesMode ? 'Despesas de hoje' : 'Despesas deste caixa'}
+              </h3>
               <p className="mt-1 text-xs text-amber-800">
-                A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.
+                {daySalesMode
+                  ? 'Despesas do dia civil de Manaus. A lista completa fica em Vendas do Dia.'
+                  : 'A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.'}
               </p>
             </div>
             {openExpenses.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhuma despesa neste caixa.</p>
+              <p className="px-4 py-8 text-center text-sm text-slate-500">
+                {daySalesMode ? 'Nenhuma despesa neste dia.' : 'Nenhuma despesa neste caixa.'}
+              </p>
             ) : (
               <ul className="max-h-[22rem] divide-y divide-slate-100 overflow-y-auto">
                 {openExpenses.map((row) => (
@@ -606,8 +707,8 @@ export default function VendasPage() {
                       <p className="truncate text-xs text-slate-500">
                         {row.chartAccount ? `${row.chartAccount.code} — ${row.chartAccount.name}` : 'Sem centro de custo'}
                       </p>
-                      <p className={`truncate text-xs ${expenseCash ? 'text-slate-500' : 'font-medium text-amber-800'}`}>
-                        {expenseCashCaption(expenseCash)}
+                      <p className={`truncate text-xs ${daySalesMode || expenseCash ? 'text-slate-500' : 'font-medium text-amber-800'}`}>
+                        {daySalesMode ? 'Vendas do dia · horário de Manaus' : expenseCashCaption(expenseCash)}
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1.5">
@@ -693,7 +794,13 @@ export default function VendasPage() {
         }
       >
         <form id="vendas-cash-expense-form" onSubmit={submitExpense} className="grid gap-3" key={editingExpense?.id ?? 'new'}>
-          {editingExpense ? <ExpenseCashLegend cash={expenseCash} /> : null}
+          {editingExpense && daySalesMode ? (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
+              Despesa do dia civil de Manaus.
+            </p>
+          ) : editingExpense ? (
+            <ExpenseCashLegend cash={expenseCash} />
+          ) : null}
           <Field label="Valor (R$)">
             <BrlMoneyInput
               name="amount"
@@ -781,19 +888,23 @@ export default function VendasPage() {
         open={formOpen}
         onClose={() => setFormOpen(false)}
         title={
-          saleSession
-            ? `Realizar vendas — caixa ${formatRecordControl(saleSession.controlNumber)}`
-            : myOpenCash
-              ? `Realizar vendas — caixa ${formatRecordControl(myOpenCash.controlNumber)}`
-              : 'Realizar vendas'
+          daySalesMode
+            ? 'Realizar vendas'
+            : saleSession
+              ? `Realizar vendas — caixa ${formatRecordControl(saleSession.controlNumber)}`
+              : myOpenCash
+                ? `Realizar vendas — caixa ${formatRecordControl(myOpenCash.controlNumber)}`
+                : 'Realizar vendas'
         }
-        cashSessionId={saleSessionId ?? myOpenCash?.id ?? null}
+        cashSessionId={daySalesMode ? null : saleSessionId ?? myOpenCash?.id ?? null}
         cashSaleDate={
-          saleSession
-            ? sessionDayKey(saleSession.openedAt)
-            : myOpenCash
-              ? sessionDayKey(myOpenCash.openedAt)
-              : null
+          daySalesMode
+            ? null
+            : saleSession
+              ? sessionDayKey(saleSession.openedAt)
+              : myOpenCash
+                ? sessionDayKey(myOpenCash.openedAt)
+                : null
         }
         onCompleted={load}
       />

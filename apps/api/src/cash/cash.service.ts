@@ -1,8 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { summarizeCashSession } from './cash-session-summary.util';
 import { JwtPayload } from '../auth/jwt.strategy';
+import { calendarDayKeyInTz, prismaDateOnly } from '../common/calendar-date.util';
 import { CashMovementType, CashSessionStatus } from '../generated/tenant-client';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+
+const operatorSession = { dayKey: null };
 
 function hasPerm(user: JwtPayload, ...codes: string[]) {
   if (user.permissions.includes('*')) return true;
@@ -33,7 +36,7 @@ export class CashService {
   async openSession(user: JwtPayload, openingBalance: number) {
     const prisma = await this.db(user);
     const open = await prisma.cashRegisterSession.findFirst({
-      where: { userId: user.sub, status: CashSessionStatus.OPEN },
+      where: { userId: user.sub, status: CashSessionStatus.OPEN, ...operatorSession },
     });
     if (open) throw new BadRequestException('Já existe caixa aberto');
     return prisma.cashRegisterSession.create({
@@ -54,7 +57,7 @@ export class CashService {
   async myOpenSession(user: JwtPayload) {
     const prisma = await this.db(user);
     return prisma.cashRegisterSession.findFirst({
-      where: { userId: user.sub, status: CashSessionStatus.OPEN },
+      where: { userId: user.sub, status: CashSessionStatus.OPEN, ...operatorSession },
       orderBy: { openedAt: 'asc' },
       include: this.sessionWithMovementsInclude(),
     });
@@ -63,7 +66,7 @@ export class CashService {
   async listOpenSessions(user: JwtPayload) {
     const prisma = await this.db(user);
     const rows = await prisma.cashRegisterSession.findMany({
-      where: { status: CashSessionStatus.OPEN },
+      where: { status: CashSessionStatus.OPEN, ...operatorSession },
       orderBy: { openedAt: 'asc' },
       include: { user: { select: { name: true, username: true } } },
     });
@@ -97,6 +100,7 @@ export class CashService {
   listSessions(user: JwtPayload) {
     return this.db(user).then((p) =>
       p.cashRegisterSession.findMany({
+        where: operatorSession,
         orderBy: { openedAt: 'desc' },
         take: 100,
         include: {
@@ -129,6 +133,7 @@ export class CashService {
       .filter((s) => allowedStatuses.has(s)) as CashSessionStatus[];
 
     const where = {
+      ...operatorSession,
       ...(statusList.length === 1
         ? { status: statusList[0] }
         : statusList.length > 1
@@ -261,9 +266,9 @@ export class CashService {
   async countSessionsByStatus(user: JwtPayload) {
     const prisma = await this.db(user);
     const [open, pending] = await Promise.all([
-      prisma.cashRegisterSession.count({ where: { status: CashSessionStatus.OPEN } }),
+      prisma.cashRegisterSession.count({ where: { status: CashSessionStatus.OPEN, ...operatorSession } }),
       prisma.cashRegisterSession.count({
-        where: { status: CashSessionStatus.PENDING_RECONCILIATION },
+        where: { status: CashSessionStatus.PENDING_RECONCILIATION, ...operatorSession },
       }),
     ]);
     return { open, pendingReconciliation: pending };
@@ -404,6 +409,9 @@ export class CashService {
     const prisma = await this.db(user);
     const session = await prisma.cashRegisterSession.findUnique({ where: { id: sessionId } });
     if (!session || session.userId !== user.sub) throw new NotFoundException();
+    if (session.dayKey) {
+      throw new BadRequestException('Vendas do dia não usam fechamento de caixa.');
+    }
     if (session.status !== CashSessionStatus.OPEN) throw new BadRequestException('Caixa não está aberto');
 
     let breakdown: Record<string, number> | undefined;
@@ -433,7 +441,7 @@ export class CashService {
   listPendingReconciliation(user: JwtPayload) {
     return this.db(user).then((p) =>
       p.cashRegisterSession.findMany({
-        where: { status: CashSessionStatus.PENDING_RECONCILIATION },
+        where: { status: CashSessionStatus.PENDING_RECONCILIATION, ...operatorSession },
         include: {
           user: { select: { name: true, username: true } },
           movements: { include: { chartAccount: { select: { code: true, name: true } } } },
@@ -471,6 +479,90 @@ export class CashService {
         reconciledByUserId: user.sub,
         reconciliationNotes: notes,
       },
+    });
+  }
+
+  private assertDayKey(dayKey: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+      throw new BadRequestException('Informe a data no formato AAAA-MM-DD.');
+    }
+  }
+
+  /** Livro do dia civil em Manaus. Criado na primeira venda ou despesa, sem abertura manual. */
+  async ensureDayBook(user: JwtPayload, dayKey: string) {
+    this.assertDayKey(dayKey);
+    const prisma = await this.db(user);
+    const existing = await prisma.cashRegisterSession.findUnique({ where: { dayKey } });
+    if (existing) return existing;
+    try {
+      return await prisma.cashRegisterSession.create({
+        data: {
+          userId: user.sub,
+          openingBalance: 0,
+          dayKey,
+          status: CashSessionStatus.OPEN,
+        },
+      });
+    } catch {
+      const again = await prisma.cashRegisterSession.findUnique({ where: { dayKey } });
+      if (again) return again;
+      throw new BadRequestException('Não foi possível guardar o movimento do dia.');
+    }
+  }
+
+  async getDayBook(user: JwtPayload, date?: string) {
+    const dayKey = (date?.slice(0, 10) || calendarDayKeyInTz(new Date()));
+    this.assertDayKey(dayKey);
+    const prisma = await this.db(user);
+    const session = await prisma.cashRegisterSession.findUnique({
+      where: { dayKey },
+      include: {
+        movements: {
+          orderBy: { createdAt: 'desc' },
+          include: { chartAccount: { select: { code: true, name: true } } },
+        },
+      },
+    });
+    const sales = await prisma.salesOrder.findMany({
+      where: { status: 'CONFIRMED', orderDate: prismaDateOnly(dayKey) },
+      orderBy: { controlNumber: 'desc' },
+      include: {
+        partner: { select: { name: true } },
+        paymentForm: { select: { name: true } },
+        secondaryPaymentForm: { select: { name: true } },
+      },
+    });
+    const movements = session?.movements ?? [];
+    const summary = summarizeCashSession(0, movements);
+    return {
+      date: dayKey,
+      sessionId: session?.id ?? null,
+      summary,
+      expenses: movements.filter((m) => m.isExpense),
+      sales: sales.map((sale) => ({
+        id: sale.id,
+        controlNumber: sale.controlNumber,
+        partnerName: sale.partner.name,
+        totalAmount: Number(sale.totalAmount),
+        paymentLabel: [sale.paymentForm?.name, sale.secondaryPaymentForm?.name].filter(Boolean).join(' + ') || '—',
+      })),
+    };
+  }
+
+  async addDayExpense(
+    user: JwtPayload,
+    date: string | undefined,
+    data: { amount: number; reason?: string; chartAccountId?: string },
+  ) {
+    const dayKey = date?.slice(0, 10) || calendarDayKeyInTz(new Date());
+    const session = await this.ensureDayBook(user, dayKey);
+    return this.addMovement(user, session.id, {
+      type: 'OUT',
+      isExpense: true,
+      amount: data.amount,
+      reason: data.reason,
+      paymentMethod: 'CASH',
+      chartAccountId: data.chartAccountId,
     });
   }
 }

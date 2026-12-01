@@ -4,6 +4,7 @@ import { CashSessionStatus } from '../generated/tenant-client';
 import type { BoletoSaleTerms } from '../finance/sicoob-encargos.util';
 import { SicoobCobrancaService } from '../finance/sicoob-cobranca.service';
 import { calendarDayKeyInTz, monthDayKeysInTz, prismaDateOnly } from '../common/calendar-date.util';
+import { CashService } from '../cash/cash.service';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
 import { CommercialRequisitionService } from './commercial-requisition.service';
 import { isRequisicaoKind } from './requisition.util';
@@ -146,6 +147,7 @@ export class CommercialService {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly sicoob: SicoobCobrancaService,
     private readonly requisition: CommercialRequisitionService,
+    private readonly cash: CashService,
   ) {}
 
   async listOrders(user: JwtPayload) {
@@ -358,18 +360,23 @@ export class CommercialService {
     if (!order) throw new BadRequestException('Pedido não encontrado');
     if (order.status !== 'DRAFT') throw new BadRequestException('Pedido já confirmado');
 
-    const session = cashSessionId
-      ? await prisma.cashRegisterSession.findUnique({ where: { id: cashSessionId } })
-      : await prisma.cashRegisterSession.findFirst({
-          where: { userId: user.sub, status: CashSessionStatus.OPEN },
-          orderBy: { openedAt: 'desc' },
-        });
+    const company = await prisma.company.findFirst({ select: { salesDeskMode: true } });
+    const daySales = company?.salesDeskMode === 'DAY_SALES';
+    const orderDayKey = calendarDayKeyInTz(new Date());
+    const session = daySales
+      ? await this.cash.ensureDayBook(user, orderDayKey)
+      : cashSessionId
+        ? await prisma.cashRegisterSession.findUnique({ where: { id: cashSessionId } })
+        : await prisma.cashRegisterSession.findFirst({
+            where: { userId: user.sub, status: CashSessionStatus.OPEN, dayKey: null },
+            orderBy: { openedAt: 'desc' },
+          });
     if (!session || session.status !== CashSessionStatus.OPEN) {
       throw new BadRequestException(
         cashSessionId ? 'O caixa escolhido não está aberto' : 'Abra o caixa antes de confirmar vendas',
       );
     }
-    const orderDate = prismaDateOnly(calendarDayKeyInTz(new Date()));
+    const orderDate = prismaDateOnly(orderDayKey);
 
     const updated = await prisma.$transaction(async (tx) => {
       const updated = await tx.salesOrder.update({
