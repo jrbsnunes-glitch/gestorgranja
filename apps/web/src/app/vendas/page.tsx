@@ -85,6 +85,8 @@ type SalesPeriodStats = {
   count: number;
   totalAmount: number;
   expenses?: number;
+  cashExpenses?: number;
+  payableExpenses?: number;
   forms?: SalesPaymentFormStat[];
 };
 
@@ -128,8 +130,17 @@ function PaymentBreakdown({ stats, light }: { stats: SalesPeriodStats; light?: b
       </p>
     );
   }
+  const cashExpenses = stats.cashExpenses ?? 0;
+  const payableExpenses = stats.payableExpenses ?? Math.max(0, (stats.expenses ?? 0) - cashExpenses);
   return (
     <div className="mt-4 space-y-3">
+      <div className={`rounded-lg px-3 py-2 ${chip}`}>
+        <p className={`text-[11px] font-semibold uppercase tracking-wide ${label}`}>Despesas</p>
+        <p className={`text-base font-bold tabular-nums ${amount}`}>{formatBrl(stats.expenses ?? 0)}</p>
+        <p className={`mt-0.5 text-[11px] leading-tight ${label}`}>
+          Caixa {formatBrl(cashExpenses)} · Contas a pagar {formatBrl(payableExpenses)}
+        </p>
+      </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {rows.map((row) => (
           <div key={row.id} className={`rounded-lg px-3 py-2 ${chip}`}>
@@ -518,12 +529,6 @@ export default function VendasPage() {
             <p className="mt-1 text-sm text-emerald-100">
               {salesStats.month.count} venda(s) confirmada(s) neste mês
             </p>
-            <p className="mt-2 text-sm text-emerald-100">
-              Despesas neste mês:{' '}
-              <span className="font-semibold tabular-nums text-white">
-                {formatBrl(salesStats.month.expenses ?? 0)}
-              </span>
-            </p>
             <PaymentBreakdown stats={salesStats.month} light />
           </article>
         ) : null}
@@ -536,12 +541,6 @@ export default function VendasPage() {
           <p className="mt-1 max-w-3xl text-sm text-sky-900">
             {salesStats?.day.count ?? 0} pedido(s) confirmado(s) hoje. O detalhe abaixo segue as formas ativas do
             cadastro, na ordem Pix, Requisição e Boleto. Requisição e boleto ficam para receber depois.
-          </p>
-          <p className="mt-2 text-sm text-sky-900">
-            Despesas de hoje:{' '}
-            <span className="font-semibold tabular-nums text-sky-950">
-              {formatBrl(salesStats?.day.expenses ?? 0)}
-            </span>
           </p>
           {salesStats ? <PaymentBreakdown stats={salesStats.day} /> : null}
         </article>

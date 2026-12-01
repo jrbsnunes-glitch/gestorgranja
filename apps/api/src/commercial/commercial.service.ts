@@ -119,6 +119,21 @@ function formForSlice(
   return forms.find((form) => form.kind.toUpperCase() === kind) ?? null;
 }
 
+function moneyAmount(value: { toString(): string } | number | null | undefined) {
+  const amount = Number(value ?? 0);
+  return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+}
+
+function expenseParts(cash: number, payable: { toString(): string } | number | null | undefined) {
+  const cashExpenses = moneyAmount(cash);
+  const payableExpenses = moneyAmount(payable);
+  return {
+    cashExpenses,
+    payableExpenses,
+    expenses: Math.round((cashExpenses + payableExpenses) * 100) / 100,
+  };
+}
+
 function aggregateSalesStats(rows: SalesStatOrder[], forms: DashboardPaymentForm[]) {
   const amounts = new Map<string, number>();
   for (const row of rows) {
@@ -189,7 +204,8 @@ export class CommercialService {
       secondaryPaymentForm: { select: { id: true, kind: true, name: true } },
     } as const;
 
-    const [dayOrders, monthOrders, paymentForms, dayExpenses, monthExpenses] = await Promise.all([
+    const [dayOrders, monthOrders, paymentForms, dayCashExpenses, monthCashExpenses, dayPayables, monthPayables] =
+      await Promise.all([
       prisma.salesOrder.findMany({
         where: { status: 'CONFIRMED', orderDate: dayDate, cashSessionId: { not: null } },
         select: orderSelect,
@@ -209,12 +225,22 @@ export class CommercialService {
       }),
       this.cash.sumExpenses(user, dayKey, dayKey),
       this.cash.sumExpenses(user, monthKeys.from, monthKeys.to),
+      prisma.accountPayable.aggregate({
+        where: { dueDate: dayDate },
+        _sum: { amount: true },
+      }),
+      prisma.accountPayable.aggregate({
+        where: { dueDate: { gte: monthFrom, lte: monthTo } },
+        _sum: { amount: true },
+      }),
     ]);
 
     const forms = orderDashboardForms(paymentForms);
+    const dayParts = expenseParts(dayCashExpenses, dayPayables._sum.amount);
+    const monthParts = expenseParts(monthCashExpenses, monthPayables._sum.amount);
     return {
-      day: { ...aggregateSalesStats(dayOrders, forms), expenses: dayExpenses },
-      month: { ...aggregateSalesStats(monthOrders, forms), expenses: monthExpenses },
+      day: { ...aggregateSalesStats(dayOrders, forms), ...dayParts },
+      month: { ...aggregateSalesStats(monthOrders, forms), ...monthParts },
     };
   }
 
