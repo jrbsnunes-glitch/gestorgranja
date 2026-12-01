@@ -189,7 +189,7 @@ export class CommercialService {
       secondaryPaymentForm: { select: { id: true, kind: true, name: true } },
     } as const;
 
-    const [dayOrders, monthOrders, paymentForms] = await Promise.all([
+    const [dayOrders, monthOrders, paymentForms, dayExpenses, monthExpenses] = await Promise.all([
       prisma.salesOrder.findMany({
         where: { status: 'CONFIRMED', orderDate: dayDate, cashSessionId: { not: null } },
         select: orderSelect,
@@ -207,12 +207,14 @@ export class CommercialService {
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         select: { id: true, name: true, kind: true, sortOrder: true },
       }),
+      this.cash.sumExpenses(user, dayKey, dayKey),
+      this.cash.sumExpenses(user, monthKeys.from, monthKeys.to),
     ]);
 
     const forms = orderDashboardForms(paymentForms);
     return {
-      day: aggregateSalesStats(dayOrders, forms),
-      month: aggregateSalesStats(monthOrders, forms),
+      day: { ...aggregateSalesStats(dayOrders, forms), expenses: dayExpenses },
+      month: { ...aggregateSalesStats(monthOrders, forms), expenses: monthExpenses },
     };
   }
 

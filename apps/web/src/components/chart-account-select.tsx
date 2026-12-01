@@ -178,7 +178,7 @@ export function ChartAccountSelect({
         onClick={() => setOpen((current) => !current)}
       >
         <span className={`min-w-0 truncate ${selected ? 'text-slate-900' : 'text-slate-500'}`}>
-          {selected ? `${selected.code} — ${selected.name}` : placeholder}
+          {selected ? `${selected.code} — ${selected.name}` : allowEmpty ? emptyLabel : placeholder}
         </span>
         <span className="shrink-0 text-xs text-slate-400" aria-hidden>
           {open ? '▴' : '▾'}

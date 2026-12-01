@@ -13,7 +13,9 @@ import { TabBar } from '@/components/list-crud';
 import { ResponsiveTableWrap } from '@/components/responsive-table-wrap';
 import { ErrorBox, PageCard } from '@/components/ui-parts';
 import { apiFetch, getApiBase, getToken } from '@/lib/api';
+import { formatCalendarDatePtBR } from '@/lib/calendar-date';
 import { errorMessage } from '@/lib/labels';
+import { formatBrl } from '@/lib/money';
 
 type FiscalDoc = {
   id: string;
@@ -42,9 +44,23 @@ type Order = {
   id: string;
   controlNumber: number;
   status: string;
+  orderDate: string;
+  totalAmount: string | number;
+  paymentMethod: string | null;
+  primaryPaymentAmount: string | number | null;
   partner: { name: string };
+  paymentForm: { name: string } | null;
+  secondaryPaymentForm: { name: string } | null;
   fiscalDoc: FiscalDoc | null;
 };
+
+function orderPaymentLabel(order: Order) {
+  const primary = order.paymentForm?.name || order.paymentMethod || '—';
+  if (!order.secondaryPaymentForm || order.primaryPaymentAmount == null) return primary;
+  const primaryAmount = Number(order.primaryPaymentAmount);
+  const secondaryAmount = Number(order.totalAmount) - primaryAmount;
+  return `${primary} ${formatBrl(primaryAmount)} + ${order.secondaryPaymentForm.name} ${formatBrl(secondaryAmount)}`;
+}
 
 async function downloadAuth(path: string, filename: string) {
   const token = getToken();
@@ -301,11 +317,14 @@ export default function DocumentosFiscaisPage() {
       {listTab === 'emitir' ? (
       <PageCard>
         <ResponsiveTableWrap>
-          <table className="w-full min-w-[720px] border-collapse text-sm">
+          <table className="w-full min-w-[960px] border-collapse text-sm">
             <thead>
               <tr className="border-b bg-slate-50 text-left text-xs uppercase text-slate-600">
                 <th className="px-3 py-2">Pedido</th>
+                <th className="px-3 py-2">Data</th>
                 <th className="px-3 py-2">Cliente</th>
+                <th className="px-3 py-2">Valor</th>
+                <th className="px-3 py-2">Pagamento</th>
                 <th className="px-3 py-2">Fiscal</th>
                 <th className="px-3 py-2">Ações</th>
               </tr>
@@ -313,7 +332,7 @@ export default function DocumentosFiscaisPage() {
             <tbody>
               {confirmed.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
                     Nenhuma venda confirmada.
                   </td>
                 </tr>
@@ -321,7 +340,10 @@ export default function DocumentosFiscaisPage() {
                 confirmed.slice(0, 50).map((o) => (
                   <tr key={o.id} className="border-b border-slate-100">
                     <td className="px-3 py-2 tabular-nums">{o.controlNumber}</td>
+                    <td className="px-3 py-2 tabular-nums">{formatCalendarDatePtBR(o.orderDate)}</td>
                     <td className="px-3 py-2">{o.partner.name}</td>
+                    <td className="px-3 py-2 tabular-nums">{formatBrl(Number(o.totalAmount))}</td>
+                    <td className="px-3 py-2">{orderPaymentLabel(o)}</td>
                     <td className="px-3 py-2">
                       {o.fiscalDoc
                         ? `${o.fiscalDoc.type} · ${o.fiscalDoc.status}${o.fiscalDoc.errorMessage ? ` — ${o.fiscalDoc.errorMessage}` : ''}`

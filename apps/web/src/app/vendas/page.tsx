@@ -54,6 +54,7 @@ type ConfirmedSale = {
   id: string;
   controlNumber: number;
   status: string;
+  orderDate: string;
   totalAmount: string | number;
   partner: { name: string };
   fiscalDoc: { type: string; status: string; errorMessage: string | null } | null;
@@ -83,6 +84,7 @@ type SalesPaymentFormStat = {
 type SalesPeriodStats = {
   count: number;
   totalAmount: number;
+  expenses?: number;
   forms?: SalesPaymentFormStat[];
 };
 
@@ -329,23 +331,6 @@ export default function VendasPage() {
     setFormOpen(true);
   }
 
-  function openExpenseForm() {
-    if (daySalesMode) {
-      setError(null);
-      setEditingExpense(null);
-      setExpenseOpen(true);
-      return;
-    }
-    if (!myOpenRowToday || !myOpenCash) {
-      setError('Abra o caixa antes de lançar despesas.');
-      openOpenCashModal();
-      return;
-    }
-    setError(null);
-    setEditingExpense(null);
-    setExpenseOpen(true);
-  }
-
   function openEditExpense(row: CashMovementRow) {
     if (daySalesMode) {
       if (!dayBook?.sessionId) return;
@@ -477,9 +462,12 @@ export default function VendasPage() {
               Vendas do Dia
             </Link>
           ) : null}
-          <Button type="button" variant="secondary" className="h-11 px-4" onClick={openExpenseForm}>
+          <Link
+            href="/vendas/despesas"
+            className="inline-flex h-11 items-center justify-center rounded-md bg-slate-200 px-4 text-sm font-medium text-slate-900 hover:bg-slate-300"
+          >
             Despesa
-          </Button>
+          </Link>
         </div>
         {daySalesMode ? (
           <p className="-mt-2 text-sm text-slate-600">
@@ -530,6 +518,12 @@ export default function VendasPage() {
             <p className="mt-1 text-sm text-emerald-100">
               {salesStats.month.count} venda(s) confirmada(s) neste mês
             </p>
+            <p className="mt-2 text-sm text-emerald-100">
+              Despesas neste mês:{' '}
+              <span className="font-semibold tabular-nums text-white">
+                {formatBrl(salesStats.month.expenses ?? 0)}
+              </span>
+            </p>
             <PaymentBreakdown stats={salesStats.month} light />
           </article>
         ) : null}
@@ -542,6 +536,12 @@ export default function VendasPage() {
           <p className="mt-1 max-w-3xl text-sm text-sky-900">
             {salesStats?.day.count ?? 0} pedido(s) confirmado(s) hoje. O detalhe abaixo segue as formas ativas do
             cadastro, na ordem Pix, Requisição e Boleto. Requisição e boleto ficam para receber depois.
+          </p>
+          <p className="mt-2 text-sm text-sky-900">
+            Despesas de hoje:{' '}
+            <span className="font-semibold tabular-nums text-sky-950">
+              {formatBrl(salesStats?.day.expenses ?? 0)}
+            </span>
           </p>
           {salesStats ? <PaymentBreakdown stats={salesStats.day} /> : null}
         </article>
@@ -650,7 +650,7 @@ export default function VendasPage() {
                           {formatRecordControl(sale.controlNumber)} · {sale.partner.name}
                         </p>
                         <p className="truncate text-xs text-slate-500">
-                          {formatBrl(Number(sale.totalAmount))} · {fiscalHint}
+                          {formatCalendarDatePtBR(sale.orderDate)} · {formatBrl(Number(sale.totalAmount))} · {fiscalHint}
                           {fiscal?.errorMessage ? ` — ${fiscal.errorMessage}` : ''}
                         </p>
                       </div>
@@ -687,8 +687,8 @@ export default function VendasPage() {
               </h3>
               <p className="mt-1 text-xs text-amber-800">
                 {daySalesMode
-                  ? 'Despesas do dia civil de Manaus. A lista completa fica em Vendas do Dia.'
-                  : 'A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto.'}
+                  ? 'Despesas do dia civil de Manaus. A lista completa fica em Despesas.'
+                  : 'A despesa só pode ser editada ou excluída enquanto o caixa estiver aberto. A lista completa fica em Despesas.'}
               </p>
             </div>
             {openExpenses.length === 0 ? (

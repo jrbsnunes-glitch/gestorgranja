@@ -29,6 +29,17 @@ export class CashController {
     return this.cash.addDayExpense(user, body.date, body);
   }
 
+  @Get('expenses')
+  @RequirePermissions('cash.read', 'cash.write', '*')
+  expenses(
+    @CurrentUser() user: JwtPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('chartAccountId') chartAccountId?: string,
+  ) {
+    return this.cash.listExpenses(user, { from, to, chartAccountId });
+  }
+
   @Get('sessions/open/me')
   @RequirePermissions('cash.read', 'cash.write', '*')
   myOpen(@CurrentUser() user: JwtPayload) {

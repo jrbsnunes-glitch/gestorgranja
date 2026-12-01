@@ -1,7 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { summarizeCashSession } from './cash-session-summary.util';
 import { JwtPayload } from '../auth/jwt.strategy';
-import { calendarDayKeyInTz, prismaDateOnly } from '../common/calendar-date.util';
+import {
+  calendarDayKeyInTz,
+  prismaDateOnly,
+  zonedDayEndExclusiveUtc,
+  zonedDayStartUtc,
+} from '../common/calendar-date.util';
 import { CashMovementType, CashSessionStatus } from '../generated/tenant-client';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
 
@@ -564,5 +569,69 @@ export class CashService {
       paymentMethod: 'CASH',
       chartAccountId: data.chartAccountId,
     });
+  }
+
+  private expenseDateWhere(from: string, to: string) {
+    this.assertDayKey(from);
+    this.assertDayKey(to);
+    if (from > to) throw new BadRequestException('A data inicial é posterior à data final.');
+    return {
+      OR: [
+        { session: { dayKey: { gte: from, lte: to } } },
+        {
+          session: { dayKey: null },
+          createdAt: { gte: zonedDayStartUtc(from), lt: zonedDayEndExclusiveUtc(to) },
+        },
+      ],
+    };
+  }
+
+  async listExpenses(
+    user: JwtPayload,
+    query: { from?: string; to?: string; chartAccountId?: string },
+  ) {
+    const prisma = await this.db(user);
+    const from = query.from?.slice(0, 10) || '';
+    const to = query.to?.slice(0, 10) || '';
+    const chartAccountId = query.chartAccountId?.trim() || '';
+    const rows = await prisma.cashMovement.findMany({
+      where: {
+        isExpense: true,
+        ...(chartAccountId ? { chartAccountId } : {}),
+        ...(from || to ? this.expenseDateWhere(from || to, to || from) : {}),
+      },
+      include: {
+        chartAccount: { select: { id: true, code: true, name: true } },
+        session: { select: { id: true, status: true, dayKey: true, controlNumber: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 1000,
+    });
+    const items = rows.map((row) => ({
+      id: row.id,
+      amount: Number(row.amount),
+      reason: row.reason,
+      createdAt: row.createdAt,
+      dayKey: row.session.dayKey ?? calendarDayKeyInTz(row.createdAt),
+      chartAccountId: row.chartAccountId,
+      chartAccount: row.chartAccount,
+      sessionId: row.session.id,
+      sessionStatus: row.session.status,
+      sessionControlNumber: row.session.controlNumber,
+      dayBook: Boolean(row.session.dayKey),
+    }));
+    const total = Math.round(items.reduce((sum, row) => sum + row.amount, 0) * 100) / 100;
+    const chartAccount = chartAccountId
+      ? await prisma.chartAccount.findUnique({
+          where: { id: chartAccountId },
+          select: { id: true, code: true, name: true },
+        })
+      : null;
+    return { total, items, chartAccount };
+  }
+
+  async sumExpenses(user: JwtPayload, from: string, to: string) {
+    const { total } = await this.listExpenses(user, { from, to });
+    return total;
   }
 }

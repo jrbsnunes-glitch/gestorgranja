@@ -25,6 +25,43 @@ export function dayKeysDiff(fromKey: string, toKey: string): number {
   return Math.round((b - a) / 86400000);
 }
 
+function timeZoneOffsetMs(date: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(date);
+  const map: Record<string, string> = {};
+  for (const part of parts) map[part.type] = part.value;
+  const asUtc = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    Number(map.hour) % 24,
+    Number(map.minute),
+    Number(map.second),
+  );
+  return asUtc - date.getTime();
+}
+
+/** Meia-noite civil do fuso, em UTC. */
+export function zonedDayStartUtc(dayKey: string, timeZone = DEFAULT_BUSINESS_TZ): Date {
+  const guess = new Date(`${dayKey}T00:00:00.000Z`);
+  return new Date(guess.getTime() - timeZoneOffsetMs(guess, timeZone));
+}
+
+/** Início do dia seguinte, exclusive, para filtrar um intervalo civil. */
+export function zonedDayEndExclusiveUtc(dayKey: string, timeZone = DEFAULT_BUSINESS_TZ): Date {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  const nextKey = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  return zonedDayStartUtc(nextKey, timeZone);
+}
+
 export function monthDayKeysInTz(date: Date, timeZone = DEFAULT_BUSINESS_TZ): { from: string; to: string } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
