@@ -1,6 +1,6 @@
 {
   "name": "gestor-granja",
-  "version": "1.2.39",
+  "version": "1.2.40",
   "private": true,
   "scripts": {
     "dev": "turbo dev",
