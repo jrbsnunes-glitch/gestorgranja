@@ -32,7 +32,7 @@ type CartLine = {
   unitPrice: number;
 };
 
-type SaleStep = 'sale' | 'success' | 'boleto' | 'dates';
+type SaleStep = 'sale' | 'review' | 'success' | 'boleto' | 'dates';
 type PayPanel = 'methods' | 'requisition' | 'cash' | 'boleto';
 
 type BoletoSaleTerms = {
@@ -58,6 +58,38 @@ type RequisitionSuccess = {
   dueDate: string;
   days: number;
 };
+
+type FinishPayload = {
+  paymentFormId: string;
+  primaryPaymentAmount?: number;
+  secondaryPaymentFormId?: string;
+  cashTendered?: number;
+  boletoTerms?: BoletoSaleTerms;
+  requisitionTerms?: {
+    installmentCount: number;
+    firstDueDate: string;
+    intervalDays: number[];
+    notes?: string;
+  };
+  requisitionSuccess?: RequisitionSuccess;
+};
+
+function chargeLabel(kind: 'multa' | 'juros', tipo: number, valor: number | null | undefined) {
+  if (kind === 'multa') {
+    if (tipo === 1) return `Valor fixo ${formatBrl(valor ?? 0)}`;
+    if (tipo === 2) return `${valor ?? 0}%`;
+    return 'Isenta';
+  }
+  if (tipo === 1) return `Valor por dia ${formatBrl(valor ?? 0)}`;
+  if (tipo === 2) return `Taxa mensal ${valor ?? 0}%`;
+  return 'Isento';
+}
+
+function protestLabel(codigo: number, dias: number | null | undefined) {
+  if (codigo === 1) return `Protestar em ${dias ?? '—'} dia(s) corrido(s)`;
+  if (codigo === 2) return `Protestar em ${dias ?? '—'} dia(s) útil(eis)`;
+  return 'Não protestar';
+}
 
 const KIND_RANK: Record<string, number> = {
   PIX: 0,
@@ -597,6 +629,7 @@ export function MiniPdvModal({
   onCompleted,
   cashSessionId,
   cashSaleDate,
+  layout = 'modal',
 }: {
   open: boolean;
   onClose: () => void;
@@ -605,12 +638,15 @@ export function MiniPdvModal({
   cashSessionId?: string | null;
   /** Dia civil do caixa (AAAA-MM-DD), quando a venda entra em caixa de outro dia. */
   cashSaleDate?: string | null;
+  /** `page` ocupa a área da rota. `modal` mantém a janela sobre a tela anterior. */
+  layout?: 'page' | 'modal';
 }) {
   const router = useRouter();
   const [step, setStep] = useState<SaleStep>('sale');
   const [showPayment, setShowPayment] = useState(false);
   const [payPanel, setPayPanel] = useState<PayPanel>('methods');
   const [boletoResult, setBoletoResult] = useState<BankBoletoDto[] | null>(null);
+  const [review, setReview] = useState<FinishPayload | null>(null);
   const [boletoSaleTotal, setBoletoSaleTotal] = useState(0);
   const [lastSaleId, setLastSaleId] = useState<string | null>(null);
   const [dateMessages, setDateMessages] = useState<string[]>([]);
@@ -832,6 +868,7 @@ export function MiniPdvModal({
     setSplitSecondaryFormId(null);
     setSplitPrimaryAmount('');
     setBoletoResult(null);
+    setReview(null);
     setBoletoSaleTotal(0);
     setLastSaleId(null);
     setDateMessages([]);
@@ -953,20 +990,14 @@ export function MiniPdvModal({
     }));
   }
 
-  async function finishSale(payload: {
-    paymentFormId: string;
-    primaryPaymentAmount?: number;
-    secondaryPaymentFormId?: string;
-    cashTendered?: number;
-    boletoTerms?: BoletoSaleTerms;
-    requisitionTerms?: {
-      installmentCount: number;
-      firstDueDate: string;
-      intervalDays: number[];
-      notes?: string;
-    };
-    requisitionSuccess?: RequisitionSuccess;
-  }) {
+  function openBoletoReview(payload: FinishPayload) {
+    if (!payload.boletoTerms) return;
+    setReview(payload);
+    setStep('review');
+    setError(null);
+  }
+
+  async function finishSale(payload: FinishPayload) {
     if (!partnerId || lines.length === 0) return;
     if (discountNum > gross + 0.004) {
       setError('O desconto não pode ser maior que o subtotal.');
@@ -1130,7 +1161,7 @@ export function MiniPdvModal({
       return;
     }
     if (!pendingBoletoFormId) return;
-    void finishSale({ paymentFormId: pendingBoletoFormId, boletoTerms: terms });
+    openBoletoReview({ paymentFormId: pendingBoletoFormId, boletoTerms: terms });
   }
 
   function confirmRequisitionPayment() {
@@ -1181,6 +1212,7 @@ export function MiniPdvModal({
     setShowPayment(false);
     setPayPanel('methods');
     setSuccess(null);
+    setReview(null);
     setStep('sale');
     setPendingRequisicaoFormId(null);
     setPendingCashFormId(null);
@@ -1234,13 +1266,18 @@ export function MiniPdvModal({
       if (!built) return;
       terms = built;
     }
-    void finishSale({
+    const payload: FinishPayload = {
       paymentFormId: splitPrimaryFormId,
       primaryPaymentAmount: splitPrimaryNum,
       secondaryPaymentFormId: splitSecondaryFormId,
       cashTendered,
       boletoTerms: terms,
-    });
+    };
+    if (usesBoleto) {
+      openBoletoReview(payload);
+      return;
+    }
+    void finishSale(payload);
   }
 
   function paymentButton(form: PaymentForm, selected: boolean, onPick: () => void) {
@@ -1664,24 +1701,48 @@ export function MiniPdvModal({
             disabled={busy || !splitPrimaryFormId || !splitSecondaryFormId}
             onClick={() => confirmSplitPayment()}
           >
-            Finalizar venda
+            {isBoletoFormId(splitPrimaryFormId) || isBoletoFormId(splitSecondaryFormId)
+              ? 'Revisar boleto'
+              : 'Finalizar venda'}
           </Button>
         </div>
       ) : null}
     </div>
   );
 
-  return (
-    <ModalBackdrop onClose={onClose} wide fitViewport>
-      <div className="flex max-h-[min(92vh,900px)] flex-col overflow-hidden">
+  const reviewTerms = review?.boletoTerms;
+  const reviewCount = Math.max(1, reviewTerms?.installmentCount ?? 1);
+  const reviewDues =
+    reviewTerms && reviewCount > 1 && reviewTerms.dueDates?.length === reviewCount
+      ? reviewTerms.dueDates
+      : reviewTerms
+        ? [reviewTerms.dueDate]
+        : [];
+  const reviewAmount = reviewTerms ? (boletoPortion != null && boletoPortion > 0 ? boletoPortion : subtotal) : 0;
+  const reviewAmounts = reviewTerms ? splitBoletoAmounts(reviewAmount, reviewCount) : [];
+  const formName = (id?: string) => paymentForms.find((form) => form.id === id)?.name ?? '—';
+
+  const shell = (
+      <div
+        className={
+          layout === 'page'
+            ? 'flex min-h-[calc(100dvh-7.5rem)] flex-col overflow-hidden bg-white'
+            : 'flex max-h-[min(92vh,900px)] flex-col overflow-hidden'
+        }
+      >
         <div className="flex items-center justify-between gap-3 bg-emerald-800 px-4 py-3 text-white sm:px-5">
           <div>
             <h2 className="text-lg font-semibold">Realizar venda</h2>
             <p className="text-xs text-emerald-100">{title}</p>
           </div>
-          <button type="button" className="text-sm font-medium text-emerald-50 hover:text-white" onClick={onClose}>
-            Fechar
-          </button>
+          <div className="flex items-center gap-4">
+            <button type="button" className="text-sm font-medium text-emerald-50 hover:text-white" onClick={onClose}>
+              Voltar
+            </button>
+            <button type="button" className="text-sm font-medium text-emerald-50 hover:text-white" onClick={onClose}>
+              Fechar
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
@@ -1801,6 +1862,110 @@ export function MiniPdvModal({
                 </Button>
               </div>
             </div>
+          ) : step === 'review' && reviewTerms ? (
+            <div className="mx-auto max-w-3xl space-y-5">
+              <div>
+                <h3 className="text-xl font-semibold text-slate-900">Conferir dados do boleto</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Confira cliente, valores e vencimentos. Nada foi gravado. Ao avançar, a venda segue a rotina normal e o boleto é registrado no Sicoob.
+                </p>
+              </div>
+              <section className="rounded-xl border border-slate-200 bg-white">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cliente</p>
+                  <p className="mt-1 text-base font-semibold text-slate-900">{partnerName || 'Cliente'}</p>
+                </div>
+                <ul className="divide-y divide-slate-100">
+                  {lines.map((line) => (
+                    <li key={line.key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                      <span className="min-w-0 truncate text-slate-800">
+                        {line.label} · {line.quantity}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-slate-900">{formatBrl(lineGross(line))}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="space-y-1 border-t border-slate-100 px-4 py-3 text-sm">
+                  <p className="flex justify-between gap-3 text-slate-600">
+                    <span>Desconto</span>
+                    <span className="tabular-nums">{formatBrl(Math.min(discountNum, gross))}</span>
+                  </p>
+                  <p className="flex justify-between gap-3 font-semibold text-slate-900">
+                    <span>Total da venda</span>
+                    <span className="tabular-nums">{formatBrl(subtotal)}</span>
+                  </p>
+                  {review?.secondaryPaymentFormId ? (
+                    <p className="pt-1 text-slate-600">
+                      {formName(review.paymentFormId)} {formatBrl(review.primaryPaymentAmount ?? 0)} ·{' '}
+                      {formName(review.secondaryPaymentFormId)}{' '}
+                      {formatBrl(Math.round((subtotal - (review.primaryPaymentAmount ?? 0)) * 100) / 100)}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+              <section className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Parcelas do boleto</p>
+                <ul className="mt-2 divide-y divide-emerald-100">
+                  {reviewDues.map((due, index) => (
+                    <li key={`${due}-${index}`} className="flex items-center justify-between gap-3 py-2 text-sm">
+                      <span className="text-emerald-950">
+                        Parcela {index + 1}/{reviewCount} · vencimento {formatIsoPt(due)}
+                      </span>
+                      <span className="font-semibold tabular-nums text-emerald-950">
+                        {formatBrl(reviewAmounts[index] ?? 0)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <dl className="mt-3 grid gap-2 border-t border-emerald-100 pt-3 text-sm text-emerald-950 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs uppercase tracking-wide text-emerald-800">Multa</dt>
+                    <dd>
+                      {chargeLabel('multa', reviewTerms.tipoMulta, reviewTerms.valorMulta)}
+                      {reviewTerms.tipoMulta > 0
+                        ? `, a partir de ${reviewTerms.diasInicioMultaAposVencimento ?? 1} dia(s) após o vencimento`
+                        : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-wide text-emerald-800">Juros</dt>
+                    <dd>
+                      {chargeLabel('juros', reviewTerms.tipoJurosMora, reviewTerms.valorJurosMora)}
+                      {reviewTerms.tipoJurosMora !== 3
+                        ? `, a partir de ${reviewTerms.diasInicioJurosAposVencimento ?? 1} dia(s) após o vencimento`
+                        : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-wide text-emerald-800">Limite de pagamento</dt>
+                    <dd>
+                      {reviewTerms.diasLimitePagamentoAposVencimento != null
+                        ? `${reviewTerms.diasLimitePagamentoAposVencimento} dia(s) após o vencimento`
+                        : 'Automático'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-wide text-emerald-800">Protesto</dt>
+                    <dd>{protestLabel(reviewTerms.codigoProtesto, reviewTerms.numeroDiasProtesto)}</dd>
+                  </div>
+                </dl>
+              </section>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setStep('sale');
+                    setError(null);
+                  }}
+                >
+                  Continuar editando
+                </Button>
+                <Button type="button" disabled={busy || !review} onClick={() => review && void finishSale(review)}>
+                  Avançar
+                </Button>
+              </div>
+            </div>
           ) : (
             <>
               {cashSaleDate && cashSaleDate !== businessTodayDayKey() ? (
@@ -1821,6 +1986,9 @@ export function MiniPdvModal({
         {step === 'sale' ? (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
             <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={onClose}>
+                Cancelar
+              </Button>
               <Button
                 type="button"
                 variant="secondary"
@@ -1854,7 +2022,7 @@ export function MiniPdvModal({
                     Voltar
                   </Button>
                   <Button type="button" disabled={busy} onClick={confirmBoletoPayment}>
-                    Finalizar venda
+                    Revisar boleto
                   </Button>
                 </>
               ) : showPayment && payPanel === 'cash' && !splitPay ? (
@@ -1896,6 +2064,12 @@ export function MiniPdvModal({
           </div>
         ) : null}
       </div>
+  );
+
+  if (layout === 'page') return shell;
+  return (
+    <ModalBackdrop onClose={onClose} wide fitViewport>
+      {shell}
     </ModalBackdrop>
   );
 }

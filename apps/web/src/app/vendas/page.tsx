@@ -5,7 +5,6 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@gestor-granja/ui';
 import { AdminShell } from '@/components/admin-shell';
 import { FormCadastroModal, PageIntro } from '@/components/crud';
-import { MiniPdvModal } from '@/components/vendas/mini-pdv-modal';
 import { SaleReceiptButtons } from '@/components/vendas/sale-receipt-actions';
 import { ChartAccountSelect } from '@/components/chart-account-select';
 import { ErrorBox, Field, inputClass } from '@/components/ui-parts';
@@ -205,10 +204,8 @@ export default function VendasPage() {
   const router = useRouter();
   const [myOpenCash, setMyOpenCash] = useState<MyOpenCash | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
   const [pickChoice, setPickChoice] = useState('');
-  const [saleSessionId, setSaleSessionId] = useState<string | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [expenseBusy, setExpenseBusy] = useState(false);
   const [editingExpense, setEditingExpense] = useState<CashMovementRow | null>(null);
@@ -258,11 +255,6 @@ export default function VendasPage() {
     () => openSessions.filter((s) => sessionDayKey(s.openedAt) < todayKey),
     [openSessions, todayKey],
   );
-  const saleSession =
-    openSessions.find((s) => s.id === saleSessionId) ??
-    (myOpenCash ? openSessions.find((s) => s.id === myOpenCash.id) : undefined) ??
-    null;
-
   const load = useCallback(() => {
     void apiFetch<MyOpenCash | null>('/v1/cash/sessions/open/me').then(setMyOpenCash);
     void apiFetch<OpenSessionListItem[]>('/v1/cash/sessions/open/list').then(setOpenSessions);
@@ -328,11 +320,20 @@ export default function VendasPage() {
     }
   }
 
+  function saleHref(session?: { id: string; openedAt: string } | null) {
+    const q = new URLSearchParams();
+    q.set('returnTo', '/vendas');
+    if (session) {
+      q.set('cashSessionId', session.id);
+      q.set('cashSaleDate', sessionDayKey(session.openedAt));
+    }
+    return `/vendas/realizar?${q.toString()}`;
+  }
+
   function openSaleForm() {
     if (daySalesMode) {
       setError(null);
-      setSaleSessionId(null);
-      setFormOpen(true);
+      router.push(saleHref());
       return;
     }
     if (!myOpenRowToday && priorOpens.length === 0) {
@@ -342,22 +343,24 @@ export default function VendasPage() {
     }
     setError(null);
     const mineToday =
-      myOpenCash && sessionDayKey(myOpenCash.openedAt) === todayKey ? myOpenCash.id : '';
+      myOpenCash && sessionDayKey(myOpenCash.openedAt) === todayKey ? myOpenCash : null;
     if (priorOpens.length > 0) {
       const minePrior = priorOpens.find((s) => s.isMine)?.id;
-      setPickChoice(mineToday || minePrior || priorOpens[0].id);
+      setPickChoice(mineToday?.id || minePrior || priorOpens[0].id);
       setPickOpen(true);
       return;
     }
-    setSaleSessionId(myOpenCash?.id ?? null);
-    setFormOpen(true);
+    if (!myOpenCash) return;
+    router.push(saleHref(myOpenCash));
   }
 
   function confirmCashChoice() {
-    if (!pickChoice) return;
-    setSaleSessionId(pickChoice);
+    const chosen =
+      openSessions.find((s) => s.id === pickChoice) ??
+      (myOpenCash?.id === pickChoice ? myOpenCash : null);
+    if (!chosen) return;
     setPickOpen(false);
-    setFormOpen(true);
+    router.push(saleHref(chosen));
   }
 
   function openEditExpense(row: CashMovementRow) {
@@ -908,30 +911,6 @@ export default function VendasPage() {
         </div>
       </FormCadastroModal>
 
-      <MiniPdvModal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={
-          daySalesMode
-            ? 'Realizar vendas'
-            : saleSession
-              ? `Realizar vendas — caixa ${formatRecordControl(saleSession.controlNumber)}`
-              : myOpenCash
-                ? `Realizar vendas — caixa ${formatRecordControl(myOpenCash.controlNumber)}`
-                : 'Realizar vendas'
-        }
-        cashSessionId={daySalesMode ? null : saleSessionId ?? myOpenCash?.id ?? null}
-        cashSaleDate={
-          daySalesMode
-            ? null
-            : saleSession
-              ? sessionDayKey(saleSession.openedAt)
-              : myOpenCash
-                ? sessionDayKey(myOpenCash.openedAt)
-                : null
-        }
-        onCompleted={load}
-      />
     </AdminShell>
   );
 }
