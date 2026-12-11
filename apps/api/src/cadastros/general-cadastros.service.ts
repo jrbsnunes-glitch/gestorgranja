@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { loadCompanyBranding } from './company-branding.util';
 import {
   allowedLogoMime,
@@ -7,6 +7,7 @@ import {
   resolveCompanyLogoPath,
   writeCompanyLogoFile,
 } from './company-logo.util';
+import { AuditService } from '../audit/audit.service';
 import { JwtPayload } from '../auth/jwt.strategy';
 import {
   chartAccountAllowedForPayable,
@@ -14,11 +15,18 @@ import {
   chartAccountAllowedForStock,
 } from '../finance/chart-account-flow';
 import { ChartAccountType } from '../generated/tenant-client';
+import { McpConnectionService } from '../mcp/connections/mcp-connection.service';
+import { McpConfig } from '../mcp/mcp.config';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
 
 @Injectable()
 export class GeneralCadastrosService {
-  constructor(private readonly tenantPrisma: TenantPrismaService) {}
+  constructor(
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly mcp: McpConfig,
+    private readonly audit: AuditService,
+    private readonly connections: McpConnectionService,
+  ) {}
 
   private db(user: JwtPayload) {
     return this.tenantPrisma.getClient(user.tenantSlug);
@@ -172,7 +180,7 @@ export class GeneralCadastrosService {
         data: { logoUrl: null },
       });
     }
-    return c;
+    return { ...c, claudeConnectorAvailable: this.mcp.offeredTo(user.tenantSlug) };
   }
 
   async getCompanyBranding(user: JwtPayload) {
@@ -180,18 +188,43 @@ export class GeneralCadastrosService {
     return loadCompanyBranding(p, user.tenantSlug);
   }
 
-  async updateCompany(user: JwtPayload, data: Record<string, unknown>) {
-    const { logoUrl: _drop, ...rest } = data;
+  async updateCompany(user: JwtPayload, data: Record<string, unknown>, ip?: string) {
+    const { logoUrl: _drop, claudeConnectorAvailable: _offer, ...rest } = data;
     if ('salesDeskMode' in rest && rest.salesDeskMode !== 'DAILY_CASH' && rest.salesDeskMode !== 'DAY_SALES') {
       throw new BadRequestException('Escolha Usar Caixas Diários ou Usar Vendas do Dia.');
     }
+    if ('claudeConnectorEnabled' in rest) {
+      const on = rest.claudeConnectorEnabled === true || rest.claudeConnectorEnabled === 'true';
+      if (on && !this.mcp.offeredTo(user.tenantSlug)) {
+        throw new BadRequestException('O conector do Claude não está disponível para esta granja.');
+      }
+      rest.claudeConnectorEnabled = on;
+    }
     const p = await this.db(user);
     const c = await this.getCompany(user);
+    const before = c.claudeConnectorEnabled === true;
+    if ('claudeConnectorEnabled' in rest && before !== rest.claudeConnectorEnabled && !user.permissions.includes('*')) {
+      throw new ForbiddenException('Só um administrador pode ligar ou desligar o Claude.');
+    }
     const updated = await p.company.update({ where: { id: c.id }, data: rest as never });
+    if ('claudeConnectorEnabled' in rest && before !== rest.claudeConnectorEnabled) {
+      const next = rest.claudeConnectorEnabled === true;
+      await this.audit.log({
+        tenantSlug: user.tenantSlug,
+        userId: user.sub,
+        action: next ? 'enable' : 'disable',
+        entity: 'ClaudeConnector',
+        entityId: c.id,
+        before: { claudeConnectorEnabled: before },
+        after: { claudeConnectorEnabled: next },
+        ip,
+      });
+      if (before && !next) await this.connections.revokeTenant(user.tenantSlug);
+    }
     if ('veterinarianName' in data || 'veterinarianCrmv' in data) {
       await this.mirrorCompanyVeterinarian(p, updated);
     }
-    return updated;
+    return { ...updated, claudeConnectorAvailable: this.mcp.offeredTo(user.tenantSlug) };
   }
 
   private async mirrorCompanyVeterinarian(

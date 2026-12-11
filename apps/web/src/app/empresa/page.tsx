@@ -10,6 +10,8 @@ import { useCompanyLogoUrl } from '@/hooks/use-company-logo-url';
 import { dispatchCompanyBrandingUpdated } from '@/hooks/use-company-branding';
 import { apiFetch, apiUpload } from '@/lib/api';
 import { errorMessage } from '@/lib/labels';
+import { readSession, sessionHasPermission } from '@/lib/session';
+import { ClaudeConnections } from './claude-connections';
 
 type Company = {
   id: string;
@@ -33,6 +35,8 @@ type Company = {
   veterinarianName: string | null;
   veterinarianCrmv: string | null;
   salesDeskMode: 'DAILY_CASH' | 'DAY_SALES';
+  claudeConnectorEnabled?: boolean;
+  claudeConnectorAvailable?: boolean;
 };
 
 export default function EmpresaPage() {
@@ -47,6 +51,8 @@ export default function EmpresaPage() {
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoOk, setLogoOk] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [canManageClaude, setCanManageClaude] = useState(false);
+  const [canToggleClaude, setCanToggleClaude] = useState(false);
 
   const load = useCallback(() => {
     void apiFetch<Company>('/v1/cadastros/company').then(setCompany);
@@ -54,6 +60,9 @@ export default function EmpresaPage() {
 
   useEffect(() => {
     load();
+    const session = readSession();
+    setCanManageClaude(sessionHasPermission(session, 'cadastros.write'));
+    setCanToggleClaude(session?.permissions.includes('*') === true);
   }, [load]);
 
   useEffect(() => {
@@ -91,6 +100,9 @@ export default function EmpresaPage() {
       veterinarianName: String(fd.get('veterinarianName') ?? '').trim() || null,
       veterinarianCrmv: String(fd.get('veterinarianCrmv') ?? '').trim() || null,
       salesDeskMode: fd.get('salesDeskMode') === 'DAY_SALES' ? 'DAY_SALES' : 'DAILY_CASH',
+      ...(company?.claudeConnectorAvailable && canToggleClaude
+        ? { claudeConnectorEnabled: fd.get('claudeConnectorEnabled') === 'on' }
+        : {}),
     };
     try {
       const updated = await apiFetch<Company>('/v1/cadastros/company', {
@@ -306,6 +318,25 @@ export default function EmpresaPage() {
           </fieldset>
         </PageCard>
 
+        {company.claudeConnectorAvailable && canToggleClaude ? (
+          <PageCard title="Claude">
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                name="claudeConnectorEnabled"
+                defaultChecked={company.claudeConnectorEnabled === true}
+                className="mt-1"
+              />
+              <span>
+                <span className="font-medium">Permitir o Claude nesta granja</span>
+                <span className="block text-slate-500">
+                  Cada pessoa entra com o próprio usuário. Desmarcado, o Claude não acessa esta granja.
+                </span>
+              </span>
+            </label>
+          </PageCard>
+        ) : null}
+
         <PageCard title="Contato">
           <div className="grid gap-1 md:grid-cols-2 md:gap-x-6">
             <Field label="Telefone">
@@ -326,6 +357,7 @@ export default function EmpresaPage() {
         {saved ? <p className="mb-4 text-sm text-emerald-700">Dados cadastrais salvos.</p> : null}
         <SubmitButton label="Salvar dados da empresa" />
       </form>
+      {company.claudeConnectorAvailable && canManageClaude ? <ClaudeConnections /> : null}
     </AdminShell>
   );
 }

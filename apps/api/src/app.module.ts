@@ -24,6 +24,7 @@ import { OperationModule } from './operation/operation.module';
 import { PersonalAgendaModule } from './personal-agenda/personal-agenda.module';
 import { ProductionModule } from './production/production.module';
 import { LicensePortalModule } from './license-portal/license-portal.module';
+import { McpModule } from './mcp/mcp.module';
 import { ProvisioningModule } from './provisioning/provisioning.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PurchasingModule } from './purchasing/purchasing.module';
@@ -71,6 +72,7 @@ import { UsersModule } from './users/users.module';
     AssetsModule,
     HealthModule,
     HomeModule,
+    McpModule,
   ],
   providers: [
     {

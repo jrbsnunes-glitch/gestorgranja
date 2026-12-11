@@ -23,10 +23,13 @@
     "seed:chart-accounts:all": "tsx scripts/seed-chart-accounts-all-tenants.ts",
     "permissions:upsert-all": "dotenv -e ../../.env -- tsx scripts/upsert-permissions.ts",
     "verify:hr-payroll": "tsx scripts/verify-hr-payroll-utils.ts",
+    "verify:mcp-allowlist": "tsx scripts/verify-mcp-allowlist.ts",
+    "test:mcp": "tsx --test src/mcp/mcp.gates.spec.ts src/mcp/mcp.oauth.spec.ts src/cadastros/company-claude.spec.ts",
     "postinstall": "pnpm prisma:generate"
   },
   "dependencies": {
     "@gestor-granja/types": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@nestjs/bullmq": "^11.0.2",
     "@nestjs/common": "^11.0.12",
     "@nestjs/config": "^4.0.2",
@@ -42,6 +45,7 @@
     "bullmq": "^5.44.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "express": "^5.3.0",
     "fast-xml-parser": "^5.11.2",
     "ioredis": "^5.6.0",
     "jsbarcode": "^3.12.3",
@@ -53,7 +57,8 @@
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "xml-crypto": "^6.3.2"
+    "xml-crypto": "^6.3.2",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.6",

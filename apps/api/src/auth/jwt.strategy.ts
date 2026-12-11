@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { assertPanelToken } from './panel-token';
 
 export type JwtPayload = {
   sub: string;
@@ -24,7 +25,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: JwtPayload): JwtPayload {
+  validate(payload: JwtPayload & { aud?: unknown }): JwtPayload {
+    assertPanelToken(payload);
     return {
       ...payload,
       roles: payload.roles ?? [],

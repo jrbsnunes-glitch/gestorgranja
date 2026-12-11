@@ -8,13 +8,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequirePermissions } from '../auth/permissions.decorator';
@@ -52,8 +53,8 @@ export class GeneralCadastrosController {
 
   @Patch('company')
   @RequirePermissions('cadastros.write', '*')
-  patchCompany(@CurrentUser() user: JwtPayload, @Body() body: Record<string, unknown>) {
-    return this.general.updateCompany(user, body);
+  patchCompany(@CurrentUser() user: JwtPayload, @Body() body: Record<string, unknown>, @Req() req: Request) {
+    return this.general.updateCompany(user, body, req.ip);
   }
 
   @Post('company/logo')

@@ -68,3 +68,48 @@ model TenantFeature {
 
   @@unique([tenantId, code])
 }
+
+/// Chamadas do conector MCP. Sem argumentos em claro e sem dados pessoais.
+model McpAuditLog {
+  id         String   @id @default(uuid())
+  createdAt  DateTime @default(now())
+  tenantSlug String?
+  userId     String?
+  tool       String
+  argsHash   String?
+  outcome    String
+  durationMs Int
+  ip         String?
+
+  @@index([createdAt])
+  @@index([tenantSlug, createdAt])
+}
+
+model McpAuthCode {
+  id            String    @id @default(uuid())
+  codeHash      String    @unique
+  clientId      String
+  userId        String
+  tenantSlug    String
+  redirectUri   String
+  codeChallenge String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model McpRefreshToken {
+  id           String    @id @default(uuid())
+  tokenHash    String    @unique
+  clientId     String
+  userId       String
+  tenantSlug   String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  connectedAt  DateTime  @default(now())
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, tenantSlug, clientId])
+}

@@ -255,6 +255,8 @@ model Company {
   veterinarianCrmv String?
   /// DAILY_CASH: abertura, fechamento e conferência. DAY_SALES: movimentos agrupados pelo dia civil de Manaus.
   salesDeskMode SalesDeskMode @default(DAILY_CASH)
+  /// A granja escolhe usar o Claude. Desligado por padrão.
+  claudeConnectorEnabled Boolean @default(false)
   fiscalIssuerSettings FiscalIssuerSettings?
   sicoobCobrancaSettings SicoobCobrancaSettings?
 }
@@ -1828,4 +1830,19 @@ model CashMovement {
   chartAccountId String?
   chartAccount   ChartAccount?       @relation(fields: [chartAccountId], references: [id], onDelete: SetNull)
   createdAt      DateTime            @default(now())
+}
+
+/// Origem e idempotência dos lançamentos feitos pelo Claude. Sem coluna nova nas tabelas de negócio.
+model McpWrite {
+  id             String   @id @default(uuid())
+  entity         String
+  entityId       String
+  userId         String
+  tool           String
+  idempotencyKey String   @unique
+  contentHash    String
+  tokenId        String?
+  createdAt      DateTime @default(now())
+
+  @@index([entity, entityId])
 }
