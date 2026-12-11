@@ -46,9 +46,13 @@ export class McpConfig implements OnModuleInit {
     this.rateLimitPerMin = intEnv(this.config.get<string>('MCP_RATE_LIMIT_PER_MIN'), 60);
     // O Claude sai de IPs compartilhados da nuvem da Anthropic. O teto apertado é o do usuário.
     this.rateLimitIpPerMin = intEnv(this.config.get<string>('MCP_RATE_LIMIT_IP_PER_MIN'), 600);
-    this.maxRows = intEnv(this.config.get<string>('MCP_MAX_ROWS'), 50);
+    this.maxRows = intEnv(this.config.get<string>('MCP_MAX_ROWS'), 20);
     this.maxRangeDays = intEnv(this.config.get<string>('MCP_MAX_RANGE_DAYS'), 92);
-    this.maxResponseKb = intEnv(this.config.get<string>('MCP_MAX_RESPONSE_KB'), 24);
+    // https://claude.com/docs/connectors/building (11/12/2026): claude.ai e o
+    // Desktop cortam o resultado em cerca de 150.000 caracteres e a chamada em
+    // 240 s. O padrão de 32 KB existe por causa do custo de tokens do plano,
+    // não por causa desse teto. 128 KB é o máximo que a API aceita.
+    this.maxResponseKb = intEnv(this.config.get<string>('MCP_MAX_RESPONSE_KB'), 32);
     this.requestTimeoutMs = intEnv(this.config.get<string>('MCP_REQUEST_TIMEOUT_MS'), 230_000);
     this.allowLoopback = this.config.get<string>('MCP_ALLOW_LOOPBACK_REDIRECT') === 'true';
     this.refreshReplayMs = intEnv(this.config.get<string>('MCP_REFRESH_REPLAY_SECONDS'), 10) * 1000;
@@ -77,6 +81,9 @@ export class McpConfig implements OnModuleInit {
       if (!Number.isFinite(this[name]) || this[name] <= 0) {
         throw new Error(`MCP ligado com limite inválido: ${name}`);
       }
+    }
+    if (this.maxResponseKb > 128) {
+      throw new Error('MCP_MAX_RESPONSE_KB acima do máximo aceito (128)');
     }
     if (this.rateLimitIpPerMin < this.rateLimitPerMin) {
       throw new Error('MCP_RATE_LIMIT_IP_PER_MIN precisa ser pelo menos o limite por usuário');

@@ -24,7 +24,7 @@
     "permissions:upsert-all": "dotenv -e ../../.env -- tsx scripts/upsert-permissions.ts",
     "verify:hr-payroll": "tsx scripts/verify-hr-payroll-utils.ts",
     "verify:mcp-allowlist": "tsx scripts/verify-mcp-allowlist.ts",
-    "test:mcp": "tsx --test src/mcp/mcp.gates.spec.ts src/mcp/mcp.oauth.spec.ts src/cadastros/company-claude.spec.ts",
+    "test:mcp": "tsx --test src/mcp/mcp.gates.spec.ts src/mcp/mcp.oauth.spec.ts src/cadastros/company-claude.spec.ts src/mcp/tools/read-tools.spec.ts",
     "postinstall": "pnpm prisma:generate"
   },
   "dependencies": {

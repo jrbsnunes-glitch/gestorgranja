@@ -7,6 +7,7 @@ import { McpAuditService } from './audit/mcp-audit.service';
 import { clientIp } from './client-ip';
 import { mcpCallAllowed, McpConnectionService } from './connections/mcp-connection.service';
 import { McpConfig } from './mcp.config';
+import { TenantPrismaService } from '../prisma/tenant-prisma.service';
 import { McpRateLimit } from './mcp-rate-limit';
 import { createMcpServer } from './tools/create-mcp-server';
 
@@ -19,6 +20,7 @@ export class McpController {
     private readonly audit: McpAuditService,
     private readonly rate: McpRateLimit,
     private readonly connections: McpConnectionService,
+    private readonly tenants: TenantPrismaService,
   ) {}
 
   @All('mcp')
@@ -72,7 +74,8 @@ export class McpController {
       void this.connections.touch(actor.tenantSlug, actor.userId).catch(() => undefined);
       this.rate.consumeUser(claims.sub);
 
-      const server = createMcpServer(actor);
+      const db = await this.tenants.getClient(actor.tenantSlug);
+      const server = createMcpServer(actor, db, this.config);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

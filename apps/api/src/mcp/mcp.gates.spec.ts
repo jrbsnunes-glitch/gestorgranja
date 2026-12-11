@@ -120,6 +120,15 @@ describe('limites', () => {
     assert.throws(() => rate.consumeIp('1.2.3.4'));
   });
 
+  it('rejeita resposta acima de 128 KB e usa 32 KB e 20 linhas como padrão', () => {
+    const config = enabledEnv();
+    assert.equal(config.maxResponseKb, 32);
+    assert.equal(config.maxRows, 20);
+    assert.equal(config.rateLimitIpPerMin, 600);
+    assert.doesNotThrow(() => enabledEnv({ MCP_MAX_RESPONSE_KB: '128' }).onModuleInit());
+    assert.throws(() => enabledEnv({ MCP_MAX_RESPONSE_KB: '129' }).onModuleInit(), /128/);
+  });
+
   it('atrás do Nginx usa o IP real; conexão direta ignora cabeçalho forjado', () => {
     const behind = { socket: { remoteAddress: '127.0.0.1' }, header: () => '200.1.1.1', ip: '127.0.0.1' } as unknown as Request;
     assert.equal(clientIp(behind), '200.1.1.1');
