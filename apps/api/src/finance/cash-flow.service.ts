@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { JwtPayload } from '../auth/jwt.strategy';
 import { CashMovementType, CashSessionStatus } from '../generated/tenant-client';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+import { zonedDayEndExclusiveUtc, zonedDayStartUtc } from '../common/calendar-date.util';
 import { loadVistaNfDivergences } from '../commercial/sale-date-notice.util';
-import { dateKeyInRange, localDateKey } from './finance-date.util';
+import { dateKeyInRange, localDateKey, storedDateKey } from './finance-date.util';
 import {
   dec,
   isPayableSettled,
@@ -29,14 +30,9 @@ export type CashFlowQuery = {
   includeBankBalance?: boolean;
 };
 
-function parseDay(raw: string | undefined, mode: 'start' | 'end'): Date | undefined {
-  if (!raw?.trim()) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
-  if (!m) return undefined;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (mode === 'end') d.setHours(23, 59, 59, 999);
-  else d.setHours(0, 0, 0, 0);
-  return d;
+function dayKeyOrUndefined(raw: string | undefined): string | undefined {
+  const key = raw?.trim();
+  return key && /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined;
 }
 
 @Injectable()
@@ -45,8 +41,12 @@ export class CashFlowService {
 
   async report(user: JwtPayload, query: CashFlowQuery) {
     const prisma = await this.tenantPrisma.getClient(user.tenantSlug);
-    const from = parseDay(query.from, 'start') ?? new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const to = parseDay(query.to, 'end') ?? new Date();
+    const now = new Date();
+    const todayKey = localDateKey(now);
+    const fromKey = dayKeyOrUndefined(query.from) ?? `${todayKey.slice(0, 7)}-01`;
+    const toKey = dayKeyOrUndefined(query.to) ?? todayKey;
+    const from = zonedDayStartUtc(fromKey);
+    const to = zonedDayEndExclusiveUtc(toKey);
 
     const includePayables = query.includePayables !== false;
     const includeReceivables = query.includeReceivables !== false;
@@ -61,10 +61,10 @@ export class CashFlowService {
       if (isTitleCancelled(p.approvalStatus)) continue;
       const settled = isPayableSettled(p);
       if (settled) {
-        const when = p.paidAt ?? p.dueDate;
-        if (dateKeyInRange(when, from, to)) {
+        const whenKey = p.paidAt ? localDateKey(p.paidAt) : storedDateKey(p.dueDate);
+        if (dateKeyInRange(whenKey, fromKey, toKey)) {
           rows.push({
-            date: localDateKey(when),
+            date: whenKey,
             kind: 'Contas a pagar pagas',
             description: p.description,
             inflow: 0,
@@ -72,9 +72,9 @@ export class CashFlowService {
             projected: false,
           });
         }
-      } else if (includePayables && dateKeyInRange(p.dueDate, from, to)) {
+      } else if (includePayables && dateKeyInRange(storedDateKey(p.dueDate), fromKey, toKey)) {
         rows.push({
-          date: localDateKey(p.dueDate),
+          date: storedDateKey(p.dueDate),
           kind: 'Contas a pagar previstas',
           description: p.description,
           inflow: 0,
@@ -89,10 +89,10 @@ export class CashFlowService {
       if (isTitleCancelled(r.approvalStatus)) continue;
       const settled = isReceivableSettled(r);
       if (settled) {
-        const when = r.receivedAt ?? r.dueDate;
-        if (dateKeyInRange(when, from, to)) {
+        const whenKey = r.receivedAt ? localDateKey(r.receivedAt) : storedDateKey(r.dueDate);
+        if (dateKeyInRange(whenKey, fromKey, toKey)) {
           rows.push({
-            date: localDateKey(when),
+            date: whenKey,
             kind: 'Contas a receber recebidas',
             description: r.description,
             inflow: dec(r.amountPaid),
@@ -100,9 +100,9 @@ export class CashFlowService {
             projected: false,
           });
         }
-      } else if (includeReceivables && dateKeyInRange(r.dueDate, from, to)) {
+      } else if (includeReceivables && dateKeyInRange(storedDateKey(r.dueDate), fromKey, toKey)) {
         rows.push({
-          date: localDateKey(r.dueDate),
+          date: storedDateKey(r.dueDate),
           kind: 'Contas a receber previstas',
           description: r.description,
           inflow: titleBalance(r.amount, r.amountPaid),
@@ -119,8 +119,7 @@ export class CashFlowService {
       for (const o of orders) {
         const terms = parsePaymentTerms(o.paymentTermsJson);
         for (const t of terms) {
-          const d = new Date(t.dueDate + 'T12:00:00');
-          if (dateKeyInRange(d, from, to)) {
+          if (dateKeyInRange(t.dueDate, fromKey, toKey)) {
             rows.push({
               date: t.dueDate,
               kind: 'Compra prevista',
@@ -136,7 +135,7 @@ export class CashFlowService {
 
     const movements = await prisma.cashMovement.findMany({
       where: {
-        createdAt: { gte: from, lte: to },
+        createdAt: { gte: from, lt: to },
         session: { status: { in: CASH_FLOW_SESSION_STATUSES } },
       },
     });
@@ -177,12 +176,12 @@ export class CashFlowService {
     );
 
     const nfDivergences = await loadVistaNfDivergences(prisma, {
-      fromKey: query.from?.slice(0, 10) ?? localDateKey(from),
-      toKey: query.to?.slice(0, 10) ?? localDateKey(to),
+      fromKey,
+      toKey,
     });
 
     return {
-      period: { from: localDateKey(from), to: localDateKey(to) },
+      period: { from: fromKey, to: toKey },
       kindFilter: kindFilter || null,
       openingBalance: opening,
       closingBalance: running,

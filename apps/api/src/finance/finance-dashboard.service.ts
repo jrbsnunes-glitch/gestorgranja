@@ -11,9 +11,10 @@ import {
   Prisma,
 } from '../generated/tenant-client';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+import { zonedDayEndExclusiveUtc, zonedDayStartUtc } from '../common/calendar-date.util';
 import { humanizeUserMessage } from '../common/humanize-user-message.util';
 import { BudgetService } from './budget.service';
-import { localDateKey } from './finance-date.util';
+import { addDayKey, localDateKey, storedDateKey } from './finance-date.util';
 import {
   daysOverdue,
   dec,
@@ -54,20 +55,14 @@ export class FinanceDashboardService {
 
   async dashboard(user: JwtPayload) {
     const prisma = await this.tenantPrisma.getClient(user.tenantSlug);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const in3 = new Date(today);
-    in3.setDate(in3.getDate() + 3);
-    const in7 = new Date(today);
-    in7.setDate(in7.getDate() + 7);
-    const in30 = new Date(today);
-    in30.setDate(in30.getDate() + 30);
-
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    monthStart.setHours(0, 0, 0, 0);
-    const flowHorizonEnd = new Date(today);
-    flowHorizonEnd.setDate(flowHorizonEnd.getDate() + 30);
-    flowHorizonEnd.setHours(23, 59, 59, 999);
+    const now = new Date();
+    const todayKey = localDateKey(now);
+    const in3 = addDayKey(todayKey, 3);
+    const in7 = addDayKey(todayKey, 7);
+    const in30 = addDayKey(todayKey, 30);
+    const monthStartKey = `${todayKey.slice(0, 7)}-01`;
+    const movementFrom = zonedDayStartUtc(monthStartKey);
+    const movementTo = zonedDayEndExclusiveUtc(in30);
 
     const [payables, receivables, alerts, bankAccounts, reconciledSessions, cashMovements] =
       await Promise.all([
@@ -86,7 +81,7 @@ export class FinanceDashboardService {
       }),
       prisma.cashMovement.findMany({
         where: {
-          createdAt: { gte: monthStart, lte: flowHorizonEnd },
+          createdAt: { gte: movementFrom, lt: movementTo },
           session: { status: { in: DASHBOARD_CASH_SESSION_STATUSES } },
         },
       }),
@@ -102,12 +97,13 @@ export class FinanceDashboardService {
       if (isTitleCancelled(p.approvalStatus)) continue;
       if (isPayableSettled(p)) continue;
       const bal = titleBalance(p.amount, p.amountPaid);
+      const dueKey = storedDateKey(p.dueDate);
       cpOpen += bal;
-      if (daysOverdue(p.dueDate, today) > 0) cpOverdue += bal;
-      else if (localDateKey(p.dueDate) === localDateKey(today)) cpDueToday += bal;
-      if (p.dueDate <= in3) cpDue3 += bal;
-      if (p.dueDate <= in7) cpDue7 += bal;
-      if (p.dueDate <= in30) cpDue30 += bal;
+      if (daysOverdue(p.dueDate, now) > 0) cpOverdue += bal;
+      else if (dueKey === todayKey) cpDueToday += bal;
+      if (dueKey <= in3) cpDue3 += bal;
+      if (dueKey <= in7) cpDue7 += bal;
+      if (dueKey <= in30) cpDue30 += bal;
     }
 
     let crOpen = 0;
@@ -121,12 +117,13 @@ export class FinanceDashboardService {
       if (isTitleCancelled(r.approvalStatus)) continue;
       if (isReceivableSettled(r)) continue;
       const bal = titleBalance(r.amount, r.amountPaid);
+      const dueKey = storedDateKey(r.dueDate);
       crOpen += bal;
-      if (daysOverdue(r.dueDate, today) > 0) crOverdue += bal;
-      else if (localDateKey(r.dueDate) === localDateKey(today)) crDueToday += bal;
-      if (r.dueDate <= in3) crDue3 += bal;
-      if (r.dueDate <= in7) crDue7 += bal;
-      if (r.dueDate <= in30) crDue30 += bal;
+      if (daysOverdue(r.dueDate, now) > 0) crOverdue += bal;
+      else if (dueKey === todayKey) crDueToday += bal;
+      if (dueKey <= in3) crDue3 += bal;
+      if (dueKey <= in7) crDue7 += bal;
+      if (dueKey <= in30) crDue30 += bal;
       const cur = byPartner.get(r.partnerId) ?? { name: r.partner.name, open: 0 };
       cur.open += bal;
       byPartner.set(r.partnerId, cur);
@@ -147,9 +144,9 @@ export class FinanceDashboardService {
       cashBase += dec(reconciledSessions[0].closingBalance);
     }
 
-    const dailyFlow = this.buildDailyFlow(today, payables, receivables, cashMovements);
+    const dailyFlow = this.buildDailyFlow(todayKey, payables, receivables, cashMovements);
 
-    const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const ym = todayKey.slice(0, 7);
     const budgetProgress = await this.budget.listWithProgress(user, ym);
 
     return {
@@ -180,14 +177,13 @@ export class FinanceDashboardService {
   }
 
   private buildDailyFlow(
-    today: Date,
+    todayKey: string,
     payables: (AccountPayable & { partner: Partner })[],
     receivables: (AccountReceivable & { partner: Partner })[],
     cashMovements: { type: CashMovementType; amount: Prisma.Decimal; createdAt: Date }[],
   ): DailyFlowPoint[] {
-    const daysForward = 30;
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    monthStart.setHours(0, 0, 0, 0);
+    const monthStart = `${todayKey.slice(0, 7)}-01`;
+    const lastChartDay = addDayKey(todayKey, 30);
     const map = new Map<string, DailyFlowPoint>();
 
     const ensure = (date: string): DailyFlowPoint => {
@@ -199,19 +195,17 @@ export class FinanceDashboardService {
       return row;
     };
 
-    const lastChartDay = new Date(today);
-    lastChartDay.setDate(lastChartDay.getDate() + daysForward);
-    for (let d = new Date(monthStart); d <= lastChartDay; d.setDate(d.getDate() + 1)) {
-      ensure(localDateKey(d));
+    for (let key = monthStart; key <= lastChartDay; key = addDayKey(key, 1)) {
+      ensure(key);
     }
 
     for (const p of payables) {
-      const dueKey = localDateKey(p.dueDate);
+      const dueKey = storedDateKey(p.dueDate);
       if (map.has(dueKey) && !isPayableSettled(p)) {
         ensure(dueKey).cpAVencer += titleBalance(p.amount, p.amountPaid);
       }
       if (isPayableSettled(p)) {
-        const paidKey = localDateKey(p.paidAt ?? p.dueDate);
+        const paidKey = p.paidAt ? localDateKey(p.paidAt) : dueKey;
         if (map.has(paidKey)) {
           ensure(paidKey).saidas += dec(p.amountPaid);
         }
@@ -219,12 +213,12 @@ export class FinanceDashboardService {
     }
 
     for (const r of receivables) {
-      const dueKey = localDateKey(r.dueDate);
+      const dueKey = storedDateKey(r.dueDate);
       if (map.has(dueKey) && !isReceivableSettled(r)) {
         ensure(dueKey).crAVencer += titleBalance(r.amount, r.amountPaid);
       }
       if (isReceivableSettled(r)) {
-        const recvKey = localDateKey(r.receivedAt ?? r.dueDate);
+        const recvKey = r.receivedAt ? localDateKey(r.receivedAt) : dueKey;
         if (map.has(recvKey)) {
           ensure(recvKey).entradas += dec(r.amountPaid);
         }
