@@ -89,7 +89,7 @@ Nomes em snake_case. Leitura: `readOnlyHint: true`. Escrita: `*_preparar` (não 
 
 | Ferramenta | O que responde | Permissão | Serviço | Risco |
 | --- | --- | --- | --- | --- |
-| `painel_financeiro` | A pagar e a receber: hoje, próximos 7 dias, atrasadas. Totais no banco | `finance.write` ou `reports.read` | Agregar com `daysOverdue`. Não chamar `dashboard()` | Médio. O dashboard ainda soma a tabela inteira na aplicação |
+| `painel_financeiro` | A pagar e a receber: `hoje`, `de_1_a_7_dias` e `atrasadas` sem sobreposição, mais a soma das três. Totais no banco | `finance.write` ou `reports.read` | Agregar no banco. Não chamar `dashboard()` | Médio. O dashboard ainda soma a tabela inteira na aplicação |
 | `contas_pagar_listar` | Títulos com vencimento, situação e parceiro, paginado | `finance.write` | `FinanceService` com `select` curto | Baixo se houver limite de linhas |
 | `contas_receber_listar` | Idem para receber | `finance.write` | idem | Baixo |
 | `caixa_situacao` | Modo da empresa, caixa aberto ou livro do dia, saldo e movimentos daquele dia | `cash.read` ou `cash.write` | `CashService` + `Company.salesDeskMode` | Médio. `getDayBook` também traz vendas do dia; cortar boleto e nota |

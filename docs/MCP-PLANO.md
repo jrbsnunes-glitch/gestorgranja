@@ -152,7 +152,7 @@ O Claude conecta com o login de cada usuário. Implemente um servidor de autoriz
 
 Todas com `readOnlyHint: true`, nome em snake\_case, descrição em português explicando quando usar, schema `strict` e resposta compacta (JSON com período, unidade e moeda). Catálogo inicial, a adaptar ao inventário:
 
-- `painel_financeiro`: a pagar (hoje, próximos 7 dias, atrasadas) e a receber (hoje, atrasadas), somados no banco.
+- `painel_financeiro`: a pagar e a receber em três faixas sem sobreposição (`hoje`, `de_1_a_7_dias`, `atrasadas`), mais `vencendo_ate_7_dias_incluindo_hoje_e_atrasadas`, que soma as três. Totais no banco.
 - `titulos_listar`: parâmetro `tipo` (pagar ou receber); filtros por vencimento, situação e parceiro, com paginação por cursor. Padrão de 20 linhas.
 - `caixa_situacao`: caixa aberto, saldo e movimentos do dia (nunca todos os movimentos desde a abertura).
 - `producao_resumo`: por período, galpão e lote (ovos, percentual de postura, perdas e quebras).
@@ -164,6 +164,64 @@ Todas com `readOnlyHint: true`, nome em snake\_case, descrição em português e
 - `contas_contabeis_listar`: lista de apoio para os lançamentos de despesa.
 
 **Aceite por ferramenta:** schema estrito, no máximo `MCP_MAX_ROWS` linhas, resposta dentro de `MCP_MAX_RESPONSE_KB`, totais calculados no banco, fuso do tenant, dados sensíveis mascarados, auditoria registrada e testes automatizados.
+
+### Medição em 11/12/2026 e decisão sobre índices
+
+Carga local `gestorgranja_mcpbench` (script `apps/api/scripts/seed-mcp-read-bench.ts`, recusado em produção): 20.000 títulos, 100.000 posturas, 100.000 mortalidades, 50 lotes e 5.000 vendas. A carga levou 8,3 s.
+
+| Ferramenta | Tempo | Tamanho |
+|---|---|---|
+| `painel_financeiro` | 27 ms | 232 bytes |
+| `titulos_listar` (92 dias) | 10 ms | 5.269 bytes |
+| `caixa_situacao` | 5 ms | 122 bytes |
+| `producao_resumo` (92 dias, 20 lotes) | 31 ms | 2.390 bytes |
+| `lotes_listar` | 25 ms | 2.686 bytes |
+| `estoque_consultar` | 4 ms | 44 bytes |
+| `vendas_listar` (92 dias) | 7 ms | 3.167 bytes |
+| `venda_detalhe` | 6 ms | 198 bytes |
+| `alertas_pendencias` | 125 ms | 78 bytes |
+| `parceiros_buscar` | 3 ms | 179 bytes |
+| `contas_contabeis_listar` | 3 ms | 101 bytes |
+
+`EXPLAIN`: `titulos_listar` usa `AccountPayable_recurringRuleId_dueDate_idx` e devolve 21 linhas em 0,4 ms. O saldo de atrasadas do `painel_financeiro` varre a tabela (9.775 de 10.000 linhas em 3,3 ms) porque quase todo título entra no filtro. `producao_resumo` usa `DailyEggProduction_flockLotId_date_key` e agrega 1.840 linhas em 2,3 ms. A busca de postura `PENDING` varre as 100.000 linhas em 13 ms; isso explica os 125 ms de `alertas_pendencias`.
+
+Decisão: não criar índice agora. Se `alertas_pendencias` precisar no futuro, a opção é um índice parcial `WHERE status = 'PENDING'` em `DailyEggProduction` e em `DailyMortality`. Esse índice exige SQL na migration: o Prisma schema não declara índice parcial.
+
+O limite de taxa e a janela de repetição do refresh ficam na memória do processo. O PM2 da API permanece em `fork` com 1 instância. Se a API escalar, esses contadores vão para o Redis. Detalhe em `docs/MCP-RUNBOOK.md`.
+
+### Reconciliação com o painel, 12/12/2026
+
+A primeira comparação rodou com o processo em `America/Manaus` e com o mesmo valor em todos os dias. Ela não separava um dia de outro. A comparação abaixo usa `TZ=UTC`, que é o ambiente de produção, no banco local `gestorgranja_mcpreconcile`. Cada vencimento de 20/11 a 31/12/2026 tem valor próprio: a pagar é `mês × 100 + dia` (10/12 = 1.210,00) e a receber é esse valor mais 50.000,00. O painel foi executado pelo `FinanceDashboardService.dashboard()`, sem o PR #1 e com o commit `f0b4c2f` do PR #1, numa branch temporária. O PR não foi alterado. O painel desta branch também não.
+
+A ferramenta deu o mesmo resultado às 15h e às 21h, porque o dia de Manaus continua 10/12. `de_1_a_7_dias` a pagar é 8.498,00 (11/12 a 17/12). O painel não tem essa faixa.
+
+**15h em Manaus** (`2026-12-10T19:00:00.000Z`; em UTC ainda é 10/12):
+
+| Faixa | Ferramenta | Sem o PR #1 | Com o PR #1 |
+|---|---|---|---|
+| A pagar hoje | 1.210,00 (10/12) | 1.210,00 (10/12) | 1.210,00 (10/12) |
+| A pagar atrasadas | 23.220,00 | 22.011,00 | 23.220,00 |
+| A pagar até o 7º dia, com hoje e atrasadas | 32.928,00 | 32.928,00 | 32.928,00 |
+| A receber hoje | 51.210,00 (10/12) | 51.210,00 (10/12) | 51.210,00 (10/12) |
+| A receber atrasadas | 1.023.220,00 | 972.011,00 | 1.023.220,00 |
+| A receber até o 7º dia, com hoje e atrasadas | 1.432.928,00 | 1.432.928,00 | 1.432.928,00 |
+
+O dia de "hoje" coincide, e a soma até o 7º dia também. As atrasadas do painel sem o PR ficam menores exatamente pelo título de 09/12 (1.209,00 a pagar e 51.209,00 a receber). Meia-noite UTC de 10/12 ainda é 20h de 09/12 em Manaus, e `daysOverdue` usa esse dia. O título de 09/12 não entra em hoje nem em atrasadas, mas continua na soma até o 7º dia.
+
+**21h em Manaus** (`2026-12-11T01:00:00.000Z`; em UTC já é 11/12):
+
+| Faixa | Ferramenta | Sem o PR #1 | Com o PR #1 |
+|---|---|---|---|
+| A pagar hoje | 1.210,00 (10/12) | 1.211,00 (11/12) | 1.210,00 (10/12) |
+| A pagar atrasadas | 23.220,00 | 23.220,00 | 23.220,00 |
+| A pagar até o 7º dia, com hoje e atrasadas | 32.928,00 | 34.146,00 | 32.928,00 |
+| A receber hoje | 51.210,00 (10/12) | 51.211,00 (11/12) | 51.210,00 (10/12) |
+| A receber atrasadas | 1.023.220,00 | 1.023.220,00 | 1.023.220,00 |
+| A receber até o 7º dia, com hoje e atrasadas | 1.432.928,00 | 1.484.146,00 | 1.432.928,00 |
+
+O dia não coincide. `localDateKey` no processo UTC lê 11/12, então o "hoje" do painel é o título de 11/12. A soma vai até 18/12 e fica maior exatamente por esse dia (1.218,00 a pagar e 51.218,00 a receber). O título de 10/12 não entra no hoje nem nas atrasadas.
+
+Com o PR #1, às 15h e às 21h, hoje, atrasadas e a soma até o 7º dia batem com a ferramenta. O painel não foi alterado.
 
 ## 9. Fase 4: ferramentas de escrita
 

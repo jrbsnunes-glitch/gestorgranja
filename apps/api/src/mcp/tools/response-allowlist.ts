@@ -2,7 +2,7 @@ export const PING_FIELDS = ['tenantName', 'userName', 'roles', 'time', 'timeZone
 
 const ALLOWLIST: Record<string, readonly string[]> = {
   ping: PING_FIELDS,
-  painel_financeiro: ['periodo', 'fuso', 'moeda', 'pagar_hoje', 'pagar_proximos_7_dias', 'pagar_atrasadas', 'receber_hoje', 'receber_atrasadas', 'truncated', 'aviso'],
+  painel_financeiro: ['periodo', 'fuso', 'moeda', 'definicao', 'pagar', 'receber', 'truncated', 'aviso'],
   titulos_listar: ['tipo', 'periodo', 'fuso', 'moeda', 'truncated', 'aviso', 'cursor_proximo', 'linhas'],
   caixa_situacao: ['fuso', 'dia', 'moeda', 'caixa_aberto', 'truncated', 'aviso', 'caixas'],
   producao_resumo: ['periodo', 'fuso', 'unidade', 'truncated', 'aviso', 'linhas'],

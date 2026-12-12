@@ -71,7 +71,7 @@ export function registerReadTools(server: McpServer, actor: McpActor, db: ReadDb
     );
   };
 
-  tool('painel_financeiro', 'Use para saber quanto há a pagar e a receber hoje, nos próximos 7 dias e em atraso.', readSchemas.painel_financeiro, () =>
+  tool('painel_financeiro', 'Use para saber quanto há a pagar e a receber. hoje, de_1_a_7_dias e atrasadas não se sobrepõem. vencendo_ate_7_dias_incluindo_hoje_e_atrasadas soma as três.', readSchemas.painel_financeiro, () =>
     read.painelFinanceiro(db, actor, limits),
   );
   tool('titulos_listar', 'Use para listar títulos a pagar ou a receber, com vencimento, situação e parceiro.', readSchemas.titulos_listar, (args) =>

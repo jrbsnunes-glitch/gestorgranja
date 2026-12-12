@@ -65,9 +65,21 @@ export type ReadLimits = { maxRows: number; maxRangeDays: number; maxResponseKb:
 
 const OPEN = { approvalStatus: { notIn: ['CANCELLED', 'PAID'] } };
 
+const FAIXAS =
+  'hoje é o dia em America/Manaus. de_1_a_7_dias vai do dia seguinte até o 7º dia. atrasadas são os vencimentos anteriores. As três faixas não se sobrepõem. vencendo_ate_7_dias_incluindo_hoje_e_atrasadas soma as três.';
+
 async function openSum(model: Model, where: Record<string, unknown>): Promise<string> {
   const row = await model.aggregate({ where: { ...OPEN, ...where }, _sum: { amount: true, amountPaid: true } });
   return money(num(row._sum.amount) - num(row._sum.amountPaid));
+}
+
+function faixas(hoje: string, seguintes: string, atrasadas: string) {
+  return {
+    hoje,
+    de_1_a_7_dias: seguintes,
+    atrasadas,
+    vencendo_ate_7_dias_incluindo_hoje_e_atrasadas: money(num(hoje) + num(seguintes) + num(atrasadas)),
+  };
 }
 
 export async function painelFinanceiro(db: ReadDb, actor: ReadActor, limits: ReadLimits, now = new Date()) {
@@ -76,22 +88,21 @@ export async function painelFinanceiro(db: ReadDb, actor: ReadActor, limits: Rea
   const todayWhere = { dueDate: prismaDateOnly(today) };
   const ahead = { dueDate: { gt: prismaDateOnly(today), lte: prismaDateOnly(addDays(today, 7)) } };
   const late = { dueDate: { lt: prismaDateOnly(today) } };
-  const [pagarHoje, pagar7, pagarAtraso, receberHoje, receberAtraso] = await Promise.all([
+  const [pagarHoje, pagar7, pagarAtraso, receberHoje, receber7, receberAtraso] = await Promise.all([
     openSum(db.accountPayable, todayWhere),
     openSum(db.accountPayable, ahead),
     openSum(db.accountPayable, late),
     openSum(db.accountReceivable, todayWhere),
+    openSum(db.accountReceivable, ahead),
     openSum(db.accountReceivable, late),
   ]);
   const payload = {
     periodo: today,
     fuso: DEFAULT_BUSINESS_TZ,
     moeda: 'BRL',
-    pagar_hoje: pagarHoje,
-    pagar_proximos_7_dias: pagar7,
-    pagar_atrasadas: pagarAtraso,
-    receber_hoje: receberHoje,
-    receber_atrasadas: receberAtraso,
+    definicao: FAIXAS,
+    pagar: faixas(pagarHoje, pagar7, pagarAtraso),
+    receber: faixas(receberHoje, receber7, receberAtraso),
     truncated: false,
     aviso: null,
   };

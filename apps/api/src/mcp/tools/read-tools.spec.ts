@@ -96,9 +96,14 @@ describe('ferramentas de leitura', () => {
       return { _sum: { amount: 10, amountPaid: 2 } };
     };
     const payload = await painelFinanceiro(database({ accountPayable: payable as never, accountReceivable: payable as never }), admin, limits, now);
+    const pagar = payload.pagar as { hoje: string; de_1_a_7_dias: string; atrasadas: string; vencendo_ate_7_dias_incluindo_hoje_e_atrasadas: string };
     assert.equal(payload.periodo, '2026-12-10');
     assert.equal(captured?.where?.dueDate?.toISOString(), prismaDateOnly('2026-12-10').toISOString());
-    assert.equal(payload.pagar_hoje, '8.00');
+    assert.equal(pagar.hoje, '8.00');
+    assert.equal(pagar.de_1_a_7_dias, '8.00');
+    assert.equal(pagar.atrasadas, '8.00');
+    assert.equal(pagar.vencendo_ate_7_dias_incluindo_hoje_e_atrasadas, '24.00');
+    assert.match(String(payload.definicao), /não se sobrepõem/);
     assertAllowedResponse('painel_financeiro', payload);
   });
 
